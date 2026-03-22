@@ -1,0 +1,10 @@
+{
+  "name": "MediaTeam Hub",
+  "short_name": "MediaTeam",
+  "description": "Hệ thống quản lý thực tập MKT & Sales",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#F9FAFB",
+  "theme_color": "#6366F1",
+  "orientation": "portrait-primary"
+}

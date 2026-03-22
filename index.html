@@ -1,0 +1,2022 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MediaTeam Hub</title>
+<!-- PWA -->
+<link rel="manifest" href="/manifest.json">
+<meta name="theme-color" content="#6366F1">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="MediaTeam Hub">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<script src="https://cdn.tailwindcss.com"></script>
+<script>
+tailwind.config = {
+  theme: {
+    extend: {
+      fontFamily: { sans: ['Inter', 'sans-serif'] },
+      colors: {
+        primary: { DEFAULT: '#6366F1', dark: '#4F46E5', light: '#EEF2FF' },
+        success: { DEFAULT: '#10B981', light: '#ECFDF5' },
+        warning: { DEFAULT: '#F59E0B', light: '#FFFBEB' },
+        danger:  { DEFAULT: '#EF4444', light: '#FEF2F2' },
+      }
+    }
+  }
+}
+</script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.13.3/dist/cdn.min.js"></script>
+<style>
+  [x-cloak] { display: none !important; }
+  .sidebar-nav a.active, .sidebar-nav button.active {
+    background: #EEF2FF; color: #6366F1; font-weight: 600;
+  }
+  .progress-bar { transition: width 0.5s ease; }
+  .platform-chip.selected { color: white; }
+  .channel-chip.selected { background: #10B981; color: white; border-color: #10B981; }
+  .team-btn.selected-mkt  { background: #6366F1; color: white; border-color: #6366F1; }
+  .team-btn.selected-sales { background: #10B981; color: white; border-color: #10B981; }
+  .modal-backdrop { backdrop-filter: blur(4px); }
+</style>
+</head>
+<body class="bg-gray-50 font-sans" x-data="app()" x-init="init()" x-cloak>
+
+<!-- ══════════════════════════════════════════
+     TOAST
+══════════════════════════════════════════ -->
+<div x-show="toast.show"
+     x-transition:enter="transition ease-out duration-300"
+     x-transition:enter-start="opacity-0 translate-y-[-8px]"
+     x-transition:enter-end="opacity-100 translate-y-0"
+     x-transition:leave="transition ease-in duration-200"
+     x-transition:leave-end="opacity-0"
+     class="fixed top-4 right-4 z-50 flex items-center gap-3 bg-white rounded-xl shadow-lg px-4 py-3 min-w-[260px]">
+  <div class="w-1 h-10 rounded-full flex-shrink-0"
+       :class="{'bg-emerald-500': toast.type==='success','bg-red-500': toast.type==='error','bg-indigo-500': toast.type==='info'}"></div>
+  <span class="text-sm font-medium text-gray-800" x-text="toast.message"></span>
+</div>
+
+<!-- ══════════════════════════════════════════
+     ANNOUNCEMENT MODAL
+══════════════════════════════════════════ -->
+<div x-show="showAnnouncement"
+     class="fixed inset-0 z-50 flex items-center justify-center p-4 modal-backdrop bg-black/40">
+  <div class="bg-white rounded-2xl shadow-2xl max-w-md w-full p-6"
+       x-transition:enter="transition ease-out duration-300"
+       x-transition:enter-start="opacity-0 scale-95"
+       x-transition:enter-end="opacity-100 scale-100">
+    <div class="flex items-start gap-4 mb-4">
+      <div class="w-12 h-12 rounded-2xl bg-indigo-100 flex items-center justify-center text-2xl flex-shrink-0">🔔</div>
+      <div>
+        <h3 class="font-bold text-gray-900 text-lg" x-text="announcement?.title || 'Thông báo'"></h3>
+        <p class="text-xs text-gray-400 mt-0.5" x-text="announcement ? formatTime(announcement.updated_at) : ''"></p>
+      </div>
+    </div>
+    <div class="bg-gray-50 rounded-xl p-4 text-sm text-gray-700 whitespace-pre-line mb-5"
+         x-text="announcement?.content || ''"></div>
+    <div class="flex gap-2">
+      <button @click="closeAnnouncement(false)"
+              class="flex-1 py-3 bg-indigo-600 text-white font-semibold rounded-xl hover:bg-indigo-700 transition text-sm">
+        Đã hiểu ✓
+      </button>
+      <button @click="closeAnnouncement(true)"
+              class="px-4 py-3 bg-gray-100 text-gray-600 font-semibold rounded-xl hover:bg-gray-200 transition text-sm">
+        Ẩn
+      </button>
+    </div>
+  </div>
+</div>
+
+<!-- ══════════════════════════════════════════
+     LOADING OVERLAY
+══════════════════════════════════════════ -->
+<div x-show="loading && currentPage === 'landing'"
+     class="fixed inset-0 z-40 flex items-center justify-center bg-white">
+  <div class="flex flex-col items-center gap-3">
+    <div class="w-10 h-10 border-4 border-indigo-200 border-t-indigo-600 rounded-full animate-spin"></div>
+    <p class="text-sm text-gray-500">Đang tải...</p>
+  </div>
+</div>
+
+<!-- ══════════════════════════════════════════
+     S0 — LANDING
+══════════════════════════════════════════ -->
+<div x-show="currentPage === 'landing'" class="min-h-screen flex items-center justify-center p-4 bg-gradient-to-br from-indigo-50 via-white to-emerald-50">
+  <div class="w-full max-w-sm">
+    <div class="text-center mb-8">
+      <div class="text-5xl mb-3">⚡</div>
+      <h1 class="text-3xl font-bold bg-gradient-to-r from-indigo-600 to-violet-600 bg-clip-text text-transparent">MediaTeam Hub</h1>
+      <p class="text-gray-500 mt-2 text-sm">Hệ thống quản lý thực tập MKT & Sales</p>
+    </div>
+    <div class="space-y-3">
+      <button @click="authView='register'; currentPage='auth'; loadActiveCohorts()"
+              class="w-full flex items-center gap-4 p-4 bg-white border-2 border-gray-200 rounded-2xl hover:border-indigo-400 hover:bg-indigo-50 transition-all text-left group">
+        <div class="text-3xl">👨‍💻</div>
+        <div>
+          <div class="font-semibold text-gray-900 group-hover:text-indigo-700">Tôi là sinh viên</div>
+          <div class="text-sm text-gray-500">Báo cáo và xem tiến độ</div>
+        </div>
+        <div class="ml-auto text-gray-400 group-hover:text-indigo-500">→</div>
+      </button>
+      <button @click="authView='admin-login'; currentPage='auth'"
+              class="w-full flex items-center gap-4 p-4 bg-white border-2 border-gray-200 rounded-2xl hover:border-emerald-400 hover:bg-emerald-50 transition-all text-left group">
+        <div class="text-3xl">🛡️</div>
+        <div>
+          <div class="font-semibold text-gray-900 group-hover:text-emerald-700">Vào trang Admin</div>
+          <div class="text-sm text-gray-500">Quản lý lứa và dashboard</div>
+        </div>
+        <div class="ml-auto text-gray-400 group-hover:text-emerald-500">→</div>
+      </button>
+    </div>
+    <p class="text-center text-xs text-gray-400 mt-6">MediaTeam Hub v1.0</p>
+  </div>
+</div>
+
+<!-- ══════════════════════════════════════════
+     AUTH PAGES
+══════════════════════════════════════════ -->
+<div x-show="currentPage === 'auth'" class="min-h-screen flex items-center justify-center p-4 bg-gradient-to-br from-indigo-50 via-white to-emerald-50">
+  <div class="w-full max-w-md">
+
+    <!-- S1 — ĐĂNG KÝ SINH VIÊN -->
+    <div x-show="authView === 'register'">
+      <div class="mb-6">
+        <button @click="currentPage='landing'" class="text-sm text-gray-500 hover:text-indigo-600 flex items-center gap-1">← Quay lại</button>
+        <h2 class="text-2xl font-bold text-gray-900 mt-3">Tạo tài khoản</h2>
+        <p class="text-gray-500 text-sm mt-1">Điền thông tin để tham gia hệ thống</p>
+      </div>
+      <div class="bg-white rounded-2xl shadow-sm border border-gray-200 p-6 space-y-4">
+        <div>
+          <label class="block text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1.5">Họ và tên *</label>
+          <input x-model="registerForm.fullName" type="text" placeholder="Nguyễn Văn A"
+                 class="w-full px-4 py-3 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-300 focus:border-indigo-400">
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1.5">Email *</label>
+          <input x-model="registerForm.email" type="email" placeholder="email@example.com"
+                 class="w-full px-4 py-3 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-300 focus:border-indigo-400">
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1.5">Mật khẩu * <span class="text-gray-400 normal-case font-normal">(ít nhất 6 ký tự)</span></label>
+          <input x-model="registerForm.password" type="password" placeholder="••••••••"
+                 class="w-full px-4 py-3 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-300 focus:border-indigo-400">
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1.5">Chọn lứa *</label>
+          <select x-model="registerForm.cohortId"
+                  class="w-full px-4 py-3 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-300 focus:border-indigo-400 bg-white">
+            <option value="">-- Chọn lứa thực tập --</option>
+            <template x-for="c in activeCohorts" :key="c.id">
+              <option :value="c.id" x-text="`${c.name} — ${c.team}`"></option>
+            </template>
+          </select>
+          <p x-show="activeCohorts.length === 0" class="text-xs text-amber-600 mt-1">⚠️ Chưa có lứa nào. Liên hệ admin.</p>
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1.5">Team *</label>
+          <div class="flex gap-2">
+            <button @click="registerForm.team='MKT'"
+                    :class="registerForm.team==='MKT' ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white text-gray-700 border-gray-200 hover:border-indigo-400'"
+                    class="flex-1 py-2.5 border-2 rounded-xl text-sm font-semibold transition-all">MKT</button>
+            <button @click="registerForm.team='Sales'"
+                    :class="registerForm.team==='Sales' ? 'bg-emerald-600 text-white border-emerald-600' : 'bg-white text-gray-700 border-gray-200 hover:border-emerald-400'"
+                    class="flex-1 py-2.5 border-2 rounded-xl text-sm font-semibold transition-all">Sales</button>
+          </div>
+        </div>
+        <button @click="doRegister()" :disabled="authLoading"
+                class="w-full py-3.5 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold rounded-xl transition text-sm disabled:opacity-50 disabled:cursor-not-allowed mt-2">
+          <span x-show="!authLoading">Tạo tài khoản →</span>
+          <span x-show="authLoading">Đang tạo...</span>
+        </button>
+        <p class="text-center text-sm text-gray-500">Đã có tài khoản?
+          <button @click="authView='login'" class="text-indigo-600 font-semibold hover:underline">Đăng nhập</button>
+        </p>
+      </div>
+    </div>
+
+    <!-- S1b — ĐĂNG NHẬP SINH VIÊN -->
+    <div x-show="authView === 'login'">
+      <div class="mb-6">
+        <button @click="currentPage='landing'" class="text-sm text-gray-500 hover:text-indigo-600 flex items-center gap-1">← Quay lại</button>
+        <h2 class="text-2xl font-bold text-gray-900 mt-3">Đăng nhập</h2>
+        <p class="text-gray-500 text-sm mt-1">Chào mừng bạn trở lại!</p>
+      </div>
+      <div class="bg-white rounded-2xl shadow-sm border border-gray-200 p-6 space-y-4">
+        <div>
+          <label class="block text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1.5">Email</label>
+          <input x-model="loginForm.email" type="email" placeholder="email@example.com"
+                 class="w-full px-4 py-3 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-300 focus:border-indigo-400">
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1.5">Mật khẩu</label>
+          <input x-model="loginForm.password" type="password" placeholder="••••••••"
+                 @keydown.enter="doLogin()"
+                 class="w-full px-4 py-3 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-300 focus:border-indigo-400">
+        </div>
+        <button @click="doLogin()" :disabled="authLoading"
+                class="w-full py-3.5 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold rounded-xl transition text-sm disabled:opacity-50">
+          <span x-show="!authLoading">Đăng nhập →</span>
+          <span x-show="authLoading">Đang đăng nhập...</span>
+        </button>
+        <p class="text-center text-sm text-gray-500">Chưa có tài khoản?
+          <button @click="authView='register'; loadActiveCohorts()" class="text-indigo-600 font-semibold hover:underline">Đăng ký</button>
+        </p>
+      </div>
+    </div>
+
+    <!-- S2 — ADMIN LOGIN -->
+    <div x-show="authView === 'admin-login'">
+      <div class="mb-6">
+        <button @click="currentPage='landing'" class="text-sm text-gray-500 hover:text-indigo-600 flex items-center gap-1">← Quay lại</button>
+      </div>
+      <div class="bg-white rounded-2xl shadow-sm border border-gray-200 p-8 text-center">
+        <div class="w-16 h-16 bg-indigo-100 rounded-2xl flex items-center justify-center text-3xl mx-auto mb-4">🛡️</div>
+        <h2 class="text-xl font-bold text-gray-900 mb-1">Quyền truy cập Admin</h2>
+        <p class="text-gray-500 text-sm mb-6">Nhập mật khẩu để tiếp tục</p>
+        <input x-model="adminPass" type="password" placeholder="Mật khẩu admin"
+               @keydown.enter="doAdminLogin()"
+               class="w-full px-4 py-3 border border-gray-200 rounded-xl text-sm text-center focus:outline-none focus:ring-2 focus:ring-indigo-300 focus:border-indigo-400 mb-4">
+        <div class="flex gap-2">
+          <button @click="currentPage='landing'" class="flex-1 py-3 bg-gray-100 text-gray-600 font-semibold rounded-xl hover:bg-gray-200 transition text-sm">Hủy</button>
+          <button @click="doAdminLogin()" class="flex-1 py-3 bg-indigo-600 text-white font-semibold rounded-xl hover:bg-indigo-700 transition text-sm">Xác nhận →</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ══════════════════════════════════════════
+     STUDENT APP
+══════════════════════════════════════════ -->
+<div x-show="currentPage === 'student'" class="min-h-screen flex">
+
+  <!-- Sidebar desktop -->
+  <aside class="hidden md:flex flex-col w-60 bg-white border-r border-gray-200 min-h-screen sticky top-0">
+    <div class="p-5 border-b border-gray-100">
+      <div class="flex items-center gap-2 mb-3">
+        <span class="text-xl">⚡</span>
+        <span class="font-bold text-gray-900 text-sm">MediaTeam Hub</span>
+      </div>
+      <div class="flex items-center gap-2">
+        <div class="w-8 h-8 rounded-full bg-indigo-100 flex items-center justify-center text-indigo-700 font-bold text-xs"
+             x-text="currentMember?.full_name?.charAt(0) || '?'"></div>
+        <div class="min-w-0">
+          <div class="text-xs font-semibold text-gray-800 truncate" x-text="currentMember?.full_name || ''"></div>
+          <div class="text-xs text-gray-400">
+            <span x-text="currentMember?.team || ''"></span>
+            <span x-show="currentMember?.cohorts"> · <span x-text="currentMember?.cohorts?.name || ''"></span></span>
+          </div>
+        </div>
+      </div>
+    </div>
+    <nav class="flex-1 p-3 sidebar-nav space-y-1">
+      <button @click="studentTab='home'"
+              :class="studentTab==='home' ? 'active' : 'text-gray-600 hover:bg-gray-100'"
+              class="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm transition-all text-left">
+        <span>🏠</span> Tổng quan
+      </button>
+      <button @click="studentTab='posts'"
+              :class="studentTab==='posts' ? 'active' : 'text-gray-600 hover:bg-gray-100'"
+              class="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm transition-all text-left">
+        <span>📝</span> Báo cáo bài đăng
+      </button>
+      <button @click="studentTab='sales'"
+              :class="studentTab==='sales' ? 'active' : 'text-gray-600 hover:bg-gray-100'"
+              class="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm transition-all text-left">
+        <span>💰</span> Báo cáo Sell-out
+      </button>
+    </nav>
+    <div class="p-3 border-t border-gray-100">
+      <button @click="doLogout()" class="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm text-red-500 hover:bg-red-50 transition-all text-left">
+        <span>👋</span> Đăng xuất
+      </button>
+    </div>
+  </aside>
+
+  <!-- Main content student -->
+  <main class="flex-1 pb-20 md:pb-0">
+
+    <!-- S3 HOME STUDENT -->
+    <div x-show="studentTab === 'home'" class="p-4 md:p-8 max-w-2xl mx-auto">
+      <div class="mb-6">
+        <h1 class="text-2xl md:text-3xl font-bold text-gray-900">Xin chào, <span x-text="currentMember?.full_name?.split(' ').pop() || ''"></span> 👋</h1>
+        <p class="text-gray-500 text-sm mt-1">
+          <span x-text="currentMember?.cohorts?.name || 'Chưa có lứa'"></span> ·
+          <span x-text="currentMember?.team || ''"></span> ·
+          Tháng <span x-text="currentPeriod.slice(5)"></span>/<span x-text="currentPeriod.slice(0,4)"></span>
+        </p>
+      </div>
+
+      <!-- KPI Cards -->
+      <div class="grid grid-cols-2 gap-4 mb-6">
+        <!-- Bài đăng -->
+        <div class="bg-white rounded-2xl border border-gray-200 overflow-hidden shadow-sm">
+          <div class="h-1 bg-indigo-500"></div>
+          <div class="p-4">
+            <p class="text-xs font-semibold text-gray-400 uppercase tracking-wide mb-2">Bài đăng tháng này</p>
+            <template x-if="myKpi">
+              <div>
+                <p class="text-2xl font-bold text-gray-900">
+                  <span x-text="myPostCount"></span><span class="text-base text-gray-400">/<span x-text="myKpi.target_posts"></span></span>
+                </p>
+                <div class="mt-2 h-2 bg-gray-100 rounded-full overflow-hidden">
+                  <div class="h-full bg-indigo-500 rounded-full progress-bar" :style="`width: ${Math.min(myPostPct, 100)}%`"></div>
+                </div>
+                <div class="flex items-center justify-between mt-2">
+                  <span class="text-xs font-semibold" :class="kpiStatusColor(myPostPct)" x-text="`${myPostPct}%`"></span>
+                  <span class="text-xs px-2 py-0.5 rounded-full font-semibold"
+                        :style="`background:${getKpiStatus(myPostPct).bg};color:${getKpiStatus(myPostPct).textColor};border:1px solid ${getKpiStatus(myPostPct).border}`"
+                        x-text="getKpiStatus(myPostPct).label"></span>
+                </div>
+              </div>
+            </template>
+            <template x-if="!myKpi">
+              <p class="text-xs text-gray-400 mt-2">Chưa có KPI tháng <span x-text="currentPeriod.slice(5)"></span>/<span x-text="currentPeriod.slice(0,4)"></span></p>
+            </template>
+          </div>
+        </div>
+        <!-- Doanh thu -->
+        <div class="bg-white rounded-2xl border border-gray-200 overflow-hidden shadow-sm">
+          <div class="h-1 bg-emerald-500"></div>
+          <div class="p-4">
+            <p class="text-xs font-semibold text-gray-400 uppercase tracking-wide mb-2">Doanh thu tháng</p>
+            <template x-if="myKpi">
+              <div>
+                <p class="text-2xl font-bold text-gray-900" x-text="formatVND(myRevenue)"></p>
+                <p class="text-xs text-gray-400">/<span x-text="formatVND(myKpi.target_revenue)"></span></p>
+                <div class="mt-2 h-2 bg-gray-100 rounded-full overflow-hidden">
+                  <div class="h-full bg-emerald-500 rounded-full progress-bar" :style="`width: ${Math.min(myRevPct, 100)}%`"></div>
+                </div>
+                <div class="flex items-center justify-between mt-2">
+                  <span class="text-xs font-semibold text-emerald-600" x-text="`${myRevPct}%`"></span>
+                  <span class="text-xs px-2 py-0.5 rounded-full font-semibold"
+                        :style="`background:${getKpiStatus(myRevPct).bg};color:${getKpiStatus(myRevPct).textColor};border:1px solid ${getKpiStatus(myRevPct).border}`"
+                        x-text="getKpiStatus(myRevPct).label"></span>
+                </div>
+              </div>
+            </template>
+            <template x-if="!myKpi">
+              <p class="text-xs text-gray-400 mt-2">Chưa có KPI tháng <span x-text="currentPeriod.slice(5)"></span>/<span x-text="currentPeriod.slice(0,4)"></span></p>
+            </template>
+          </div>
+        </div>
+      </div>
+
+      <!-- Recent Activity -->
+      <div class="bg-white rounded-2xl border border-gray-200 shadow-sm">
+        <div class="p-4 border-b border-gray-100 flex items-center justify-between">
+          <h3 class="font-semibold text-gray-900">Hoạt động gần đây</h3>
+          <div class="flex gap-1 text-xs">
+            <button @click="activityFilter='all'" :class="activityFilter==='all'?'bg-indigo-100 text-indigo-700':'text-gray-500 hover:bg-gray-100'" class="px-3 py-1 rounded-full font-medium transition">Tất cả</button>
+            <button @click="activityFilter='posts'" :class="activityFilter==='posts'?'bg-indigo-100 text-indigo-700':'text-gray-500 hover:bg-gray-100'" class="px-3 py-1 rounded-full font-medium transition">Bài đăng</button>
+            <button @click="activityFilter='sales'" :class="activityFilter==='sales'?'bg-emerald-100 text-emerald-700':'text-gray-500 hover:bg-gray-100'" class="px-3 py-1 rounded-full font-medium transition">Sell-out</button>
+          </div>
+        </div>
+        <div>
+          <template x-if="recentActivity.length === 0">
+            <div class="p-8 text-center">
+              <div class="text-4xl mb-2 opacity-30">📋</div>
+              <p class="text-sm text-gray-500">Chưa có hoạt động nào</p>
+            </div>
+          </template>
+          <template x-for="item in recentActivity" :key="item.id + item.type">
+            <div class="flex items-center gap-3 p-4 border-b border-gray-50 last:border-0">
+              <template x-if="item.type === 'post'">
+                <span class="px-2 py-0.5 rounded-full text-xs font-bold text-white flex-shrink-0"
+                      :style="`background:${PLATFORM_COLORS[item.platform]?.bg || '#666'}`"
+                      x-text="item.platform"></span>
+              </template>
+              <template x-if="item.type === 'sale'">
+                <span class="text-emerald-600 flex-shrink-0 text-sm">💰</span>
+              </template>
+              <div class="flex-1 min-w-0">
+                <template x-if="item.type === 'post'">
+                  <a :href="item.link" target="_blank" class="text-sm text-indigo-600 hover:underline truncate block" x-text="item.link"></a>
+                </template>
+                <template x-if="item.type === 'sale'">
+                  <p class="text-sm text-gray-800 truncate">
+                    <span x-text="item.item"></span> × <span x-text="item.qty"></span>
+                    — <span class="text-emerald-600 font-semibold" x-text="formatVND(item.revenue)"></span>
+                  </p>
+                </template>
+                <p class="text-xs text-gray-400 mt-0.5" x-text="formatTime(item.created_at)"></p>
+              </div>
+            </div>
+          </template>
+        </div>
+      </div>
+    </div>
+
+    <!-- S4 BÁO CÁO BÀI ĐĂNG -->
+    <div x-show="studentTab === 'posts'" class="p-4 md:p-8 max-w-lg mx-auto">
+      <h1 class="text-2xl font-bold text-gray-900 mb-6">📝 Báo cáo bài đăng</h1>
+      <div class="bg-white rounded-2xl border border-gray-200 shadow-sm p-6 mb-6">
+        <!-- Platform -->
+        <div class="mb-4">
+          <label class="block text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">Nền tảng *</label>
+          <div class="flex gap-2 flex-wrap">
+            <template x-for="p in ['Facebook','TikTok','Instagram','YouTube']" :key="p">
+              <button @click="postForm.platform = p"
+                      :style="postForm.platform === p ? `background:${PLATFORM_COLORS[p].bg};color:white;border-color:${PLATFORM_COLORS[p].bg}` : ''"
+                      :class="postForm.platform !== p ? 'bg-white text-gray-600 border-gray-200 hover:border-gray-400' : ''"
+                      class="px-4 py-2 border-2 rounded-xl text-sm font-semibold transition-all"
+                      x-text="p"></button>
+            </template>
+          </div>
+        </div>
+        <!-- Link -->
+        <div class="mb-4">
+          <label class="block text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">Link bài viết *</label>
+          <input x-model="postForm.link" type="text" placeholder="https://..."
+                 class="w-full px-4 py-3 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-300 focus:border-indigo-400">
+          <p x-show="postLinkError" class="text-xs text-red-500 mt-1" x-text="postLinkError"></p>
+        </div>
+        <!-- Note -->
+        <div class="mb-5">
+          <label class="block text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">Ghi chú <span class="text-gray-400 normal-case font-normal">(tuỳ chọn)</span></label>
+          <textarea x-model="postForm.note" rows="3" placeholder="Nội dung bài, chiến dịch liên quan..."
+                    class="w-full px-4 py-3 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-300 focus:border-indigo-400 resize-none"></textarea>
+        </div>
+        <button @click="submitPost()" :disabled="postLoading"
+                class="w-full py-3.5 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold rounded-xl transition text-sm disabled:opacity-50">
+          <span x-show="!postLoading">Gửi báo cáo →</span>
+          <span x-show="postLoading">Đang gửi...</span>
+        </button>
+      </div>
+      <!-- Recent posts -->
+      <div class="bg-white rounded-2xl border border-gray-200 shadow-sm">
+        <div class="p-4 border-b border-gray-100">
+          <h3 class="font-semibold text-gray-900 text-sm">Bài đăng gần đây</h3>
+        </div>
+        <template x-if="myPosts.length === 0">
+          <div class="p-6 text-center text-sm text-gray-400">📝 Bạn chưa có bài đăng nào.</div>
+        </template>
+        <template x-for="post in myPosts" :key="post.id">
+          <div class="flex items-center gap-3 p-4 border-b border-gray-50 last:border-0">
+            <span class="px-2 py-0.5 rounded-full text-xs font-bold text-white flex-shrink-0"
+                  :style="`background:${PLATFORM_COLORS[post.platform]?.bg || '#666'}`"
+                  x-text="post.platform"></span>
+            <div class="flex-1 min-w-0">
+              <a :href="post.link" target="_blank" class="text-xs text-indigo-600 hover:underline truncate block" x-text="post.link"></a>
+              <p class="text-xs text-gray-400 mt-0.5" x-text="formatTime(post.created_at)"></p>
+            </div>
+          </div>
+        </template>
+      </div>
+    </div>
+
+    <!-- S5 BÁO CÁO SELL-OUT -->
+    <div x-show="studentTab === 'sales'" class="p-4 md:p-8 max-w-lg mx-auto">
+      <h1 class="text-2xl font-bold text-gray-900 mb-6">💰 Báo cáo Sell-out</h1>
+      <div class="bg-white rounded-2xl border border-gray-200 shadow-sm p-6 mb-6">
+        <!-- Item -->
+        <div class="mb-4">
+          <label class="block text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">Sản phẩm / Dịch vụ *</label>
+          <input x-model="saleForm.item" type="text" placeholder="Áo thun / Dưa hấu / Dịch vụ thiết kế..."
+                 class="w-full px-4 py-3 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-emerald-300 focus:border-emerald-400">
+        </div>
+        <!-- Channel -->
+        <div class="mb-4">
+          <label class="block text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">Kênh bán *</label>
+          <div class="flex gap-2 flex-wrap">
+            <template x-for="ch in ['Online','Offline','Facebook','Zalo','Khác']" :key="ch">
+              <button @click="saleForm.channel = ch"
+                      :class="saleForm.channel === ch ? 'bg-emerald-500 text-white border-emerald-500' : 'bg-white text-gray-600 border-gray-200 hover:border-emerald-400'"
+                      class="px-3 py-2 border-2 rounded-xl text-sm font-medium transition-all"
+                      x-text="ch"></button>
+            </template>
+          </div>
+        </div>
+        <!-- Qty -->
+        <div class="mb-4">
+          <label class="block text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">Số lượng *</label>
+          <div class="flex items-center border-2 border-gray-200 rounded-xl overflow-hidden w-36">
+            <button @click="saleForm.qty = Math.max(1, saleForm.qty - 1)"
+                    :disabled="saleForm.qty <= 1"
+                    class="w-12 h-12 flex items-center justify-center text-xl text-gray-500 hover:bg-gray-100 disabled:opacity-30 transition">−</button>
+            <div class="flex-1 text-center text-lg font-bold text-gray-900" x-text="saleForm.qty"></div>
+            <button @click="saleForm.qty++"
+                    class="w-12 h-12 flex items-center justify-center text-xl text-gray-500 hover:bg-gray-100 transition">+</button>
+          </div>
+        </div>
+        <!-- Revenue -->
+        <div class="mb-5">
+          <label class="block text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">Doanh thu (VNĐ) *</label>
+          <input x-model="saleForm.revenue" type="number" min="0" placeholder="0"
+                 class="w-full px-4 py-3 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-emerald-300 focus:border-emerald-400">
+          <p x-show="saleForm.revenue > 0" class="text-xs text-emerald-600 font-semibold mt-1">
+            = <span x-text="formatVND(Number(saleForm.revenue))"></span>
+          </p>
+          <p x-show="saleRevenueError" class="text-xs text-red-500 mt-1" x-text="saleRevenueError"></p>
+        </div>
+        <button @click="submitSale()" :disabled="saleLoading"
+                class="w-full py-3.5 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold rounded-xl transition text-sm disabled:opacity-50">
+          <span x-show="!saleLoading">Ghi nhận doanh số →</span>
+          <span x-show="saleLoading">Đang ghi nhận...</span>
+        </button>
+      </div>
+      <!-- Recent sales -->
+      <div class="bg-white rounded-2xl border border-gray-200 shadow-sm">
+        <div class="p-4 border-b border-gray-100">
+          <h3 class="font-semibold text-gray-900 text-sm">Giao dịch gần đây</h3>
+        </div>
+        <template x-if="mySales.length === 0">
+          <div class="p-6 text-center text-sm text-gray-400">💰 Chưa có giao dịch nào.</div>
+        </template>
+        <template x-for="sale in mySales" :key="sale.id">
+          <div class="flex items-center gap-3 p-4 border-b border-gray-50 last:border-0">
+            <div class="flex-1 min-w-0">
+              <p class="text-sm font-medium text-gray-800 truncate" x-text="sale.item"></p>
+              <p class="text-xs text-gray-400 mt-0.5">
+                <span x-text="sale.channel"></span> · ×<span x-text="sale.qty"></span> ·
+                <span x-text="formatTime(sale.created_at)"></span>
+              </p>
+            </div>
+            <span class="text-sm font-bold text-emerald-600 flex-shrink-0" x-text="formatVND(sale.revenue)"></span>
+          </div>
+        </template>
+      </div>
+    </div>
+  </main>
+
+  <!-- Bottom nav mobile student -->
+  <nav class="md:hidden fixed bottom-0 left-0 right-0 bg-white border-t border-gray-200 flex z-30">
+    <button @click="studentTab='home'" :class="studentTab==='home'?'text-indigo-600':'text-gray-400'" class="flex-1 flex flex-col items-center py-3 gap-0.5 text-xs font-medium">
+      <span class="text-lg">🏠</span>Tổng quan
+    </button>
+    <button @click="studentTab='posts'" :class="studentTab==='posts'?'text-indigo-600':'text-gray-400'" class="flex-1 flex flex-col items-center py-3 gap-0.5 text-xs font-medium">
+      <span class="text-lg">📝</span>Bài đăng
+    </button>
+    <button @click="studentTab='sales'" :class="studentTab==='sales'?'text-indigo-600':'text-gray-400'" class="flex-1 flex flex-col items-center py-3 gap-0.5 text-xs font-medium">
+      <span class="text-lg">💰</span>Sell-out
+    </button>
+    <button @click="doLogout()" class="flex-1 flex flex-col items-center py-3 gap-0.5 text-xs font-medium text-red-400">
+      <span class="text-lg">👋</span>Thoát
+    </button>
+  </nav>
+</div>
+
+<!-- ══════════════════════════════════════════
+     ADMIN APP
+══════════════════════════════════════════ -->
+<div x-show="currentPage === 'admin'" class="min-h-screen flex">
+
+  <!-- Sidebar admin desktop -->
+  <aside class="hidden md:flex flex-col w-60 bg-white border-r border-gray-200 min-h-screen sticky top-0">
+    <div class="p-5 border-b border-gray-100">
+      <div class="flex items-center gap-2 mb-1">
+        <span class="text-xl">⚡</span>
+        <span class="font-bold text-gray-900 text-sm">MediaTeam Hub</span>
+      </div>
+      <span class="inline-block px-2 py-0.5 bg-indigo-100 text-indigo-700 text-xs rounded-full font-semibold">Giám đốc</span>
+    </div>
+    <nav class="flex-1 p-3 sidebar-nav space-y-1">
+      <button @click="adminTab='dashboard'" :class="adminTab==='dashboard'?'active':'text-gray-600 hover:bg-gray-100'" class="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm transition-all text-left">
+        <span>📊</span> Tổng quan
+      </button>
+      <button @click="adminTab='ranking'; $nextTick(()=>renderChart())" :class="adminTab==='ranking'?'active':'text-gray-600 hover:bg-gray-100'" class="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm transition-all text-left">
+        <span>🏆</span> Ranking
+      </button>
+      <button @click="adminTab='cohorts'" :class="adminTab==='cohorts'?'active':'text-gray-600 hover:bg-gray-100'" class="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm transition-all text-left">
+        <span>🎓</span> Quản lý lứa
+      </button>
+      <button @click="adminTab='members'" :class="adminTab==='members'?'active':'text-gray-600 hover:bg-gray-100'" class="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm transition-all text-left">
+        <span>👥</span> Thành viên
+      </button>
+      <button @click="adminTab='announcement'" :class="adminTab==='announcement'?'active':'text-gray-600 hover:bg-gray-100'" class="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm transition-all text-left">
+        <span>📣</span> Thông báo
+      </button>
+      <button @click="adminTab='thanhtich'" :class="adminTab==='thanhtich'?'active':'text-gray-600 hover:bg-gray-100'" class="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm transition-all text-left">
+        <span>🌟</span> Thành Tích Nổi Bật
+      </button>
+    </nav>
+    <div class="p-3 border-t border-gray-100">
+      <button @click="doLogout()" class="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm text-red-500 hover:bg-red-50 transition-all text-left">
+        <span>👋</span> Đăng xuất
+      </button>
+    </div>
+  </aside>
+
+  <!-- Admin main content -->
+  <main class="flex-1 pb-20 md:pb-0 overflow-x-hidden">
+
+    <!-- S6 DASHBOARD -->
+    <div x-show="adminTab === 'dashboard'" class="p-4 md:p-8">
+      <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-4 mb-6">
+        <h1 class="text-2xl font-bold text-gray-900">📊 Tổng quan</h1>
+        <div class="flex gap-2 flex-wrap">
+          <select x-model="filterCohortId" class="px-3 py-2 border border-gray-200 rounded-xl text-sm bg-white focus:outline-none focus:ring-2 focus:ring-indigo-300">
+            <option value="">Tất cả lứa</option>
+            <template x-for="c in cohorts" :key="c.id">
+              <option :value="c.id" x-text="c.name"></option>
+            </template>
+          </select>
+          <div class="flex rounded-xl border border-gray-200 overflow-hidden bg-white">
+            <template x-for="t in [{v:'all',l:'Tất cả'},{v:'MKT',l:'MKT'},{v:'Sales',l:'Sales'}]" :key="t.v">
+              <button @click="filterTeam=t.v"
+                      :class="filterTeam===t.v?'bg-indigo-600 text-white':'text-gray-600 hover:bg-gray-50'"
+                      class="px-3 py-2 text-sm font-medium transition" x-text="t.l"></button>
+            </template>
+          </div>
+        </div>
+      </div>
+
+      <!-- Stat tiles -->
+      <div class="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
+        <div class="bg-white rounded-2xl border border-gray-200 overflow-hidden shadow-sm">
+          <div class="h-1 bg-indigo-500"></div>
+          <div class="p-4">
+            <p class="text-xs font-semibold text-gray-400 uppercase tracking-wide mb-1">Thành viên</p>
+            <p class="text-3xl font-bold text-gray-900" x-text="filteredMembers.length"></p>
+            <p class="text-xs text-gray-400 mt-1">
+              <span x-text="filteredMembers.filter(m=>m.team==='MKT').length"></span> MKT ·
+              <span x-text="filteredMembers.filter(m=>m.team==='Sales').length"></span> Sales
+            </p>
+          </div>
+        </div>
+        <div class="bg-white rounded-2xl border border-gray-200 overflow-hidden shadow-sm">
+          <div class="h-1 bg-emerald-500"></div>
+          <div class="p-4">
+            <p class="text-xs font-semibold text-gray-400 uppercase tracking-wide mb-1">Bài đăng tháng</p>
+            <p class="text-3xl font-bold text-gray-900" x-text="dashboardStats.totalPosts"></p>
+          </div>
+        </div>
+        <div class="bg-white rounded-2xl border border-gray-200 overflow-hidden shadow-sm">
+          <div class="h-1 bg-emerald-500"></div>
+          <div class="p-4">
+            <p class="text-xs font-semibold text-gray-400 uppercase tracking-wide mb-1">Doanh thu tháng</p>
+            <p class="text-2xl font-bold text-emerald-600" x-text="formatVND(dashboardStats.totalRevenue)"></p>
+          </div>
+        </div>
+        <div class="bg-white rounded-2xl border border-gray-200 overflow-hidden shadow-sm">
+          <div class="h-1 bg-amber-500"></div>
+          <div class="p-4">
+            <p class="text-xs font-semibold text-gray-400 uppercase tracking-wide mb-1">Hoàn thành KPI</p>
+            <p class="text-3xl font-bold text-amber-600" x-text="`${dashboardStats.avgKpi}%`"></p>
+          </div>
+        </div>
+      </div>
+
+      <!-- KPI Table -->
+      <div class="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden">
+        <div class="p-4 border-b border-gray-100 flex items-center justify-between gap-4">
+          <h3 class="font-semibold text-gray-900">Tiến độ KPI từng thành viên</h3>
+          <input x-model="searchMember" type="text" placeholder="🔍 Tìm tên..."
+                 class="px-3 py-2 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-300 w-48">
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-sm">
+            <thead class="bg-gray-50 border-b border-gray-200">
+              <tr>
+                <th class="text-left px-4 py-3 text-xs font-semibold text-gray-500 uppercase tracking-wide">#</th>
+                <th class="text-left px-4 py-3 text-xs font-semibold text-gray-500 uppercase tracking-wide">Thành viên</th>
+                <th class="text-left px-4 py-3 text-xs font-semibold text-gray-500 uppercase tracking-wide">Team</th>
+                <th class="px-4 py-3 text-xs font-semibold text-gray-500 uppercase tracking-wide">Bài đăng</th>
+                <th class="px-4 py-3 text-xs font-semibold text-gray-500 uppercase tracking-wide">Doanh thu</th>
+                <th class="px-4 py-3 text-xs font-semibold text-gray-500 uppercase tracking-wide">%</th>
+                <th class="px-4 py-3 text-xs font-semibold text-gray-500 uppercase tracking-wide">Trạng thái</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-gray-50">
+              <template x-if="filteredMembers.length === 0">
+                <tr><td colspan="7" class="p-8 text-center text-gray-400 text-sm">Chưa có thành viên nào</td></tr>
+              </template>
+              <template x-for="(m, idx) in filteredMembers" :key="m.id">
+                <tr class="hover:bg-gray-50 transition">
+                  <td class="px-4 py-3 text-gray-400 text-xs" x-text="idx+1"></td>
+                  <td class="px-4 py-3">
+                    <div class="flex items-center gap-2">
+                      <div class="w-7 h-7 rounded-full bg-indigo-100 flex items-center justify-center text-indigo-700 font-bold text-xs flex-shrink-0"
+                           x-text="m.full_name?.charAt(0)"></div>
+                      <span class="font-medium text-gray-900 text-sm" x-text="m.full_name"></span>
+                    </div>
+                  </td>
+                  <td class="px-4 py-3">
+                    <span class="px-2 py-0.5 rounded-full text-xs font-semibold"
+                          :class="m.team==='MKT'?'bg-indigo-100 text-indigo-700':'bg-emerald-100 text-emerald-700'"
+                          x-text="m.team"></span>
+                  </td>
+                  <td class="px-4 py-3">
+                    <template x-if="getMemberKpiData(m.id)">
+                      <div class="min-w-[80px]">
+                        <div class="flex justify-between text-xs mb-1">
+                          <span class="text-gray-600" x-text="getMemberKpiData(m.id) ? `${getMemberPostCount(m.id)}/${getMemberKpiData(m.id).target_posts}` : '—'"></span>
+                        </div>
+                        <div class="h-1.5 bg-gray-100 rounded-full overflow-hidden">
+                          <div class="h-full bg-indigo-500 rounded-full" :style="`width:${Math.min(getMemberPostPct(m.id),100)}%`"></div>
+                        </div>
+                      </div>
+                    </template>
+                    <template x-if="!getMemberKpiData(m.id)">
+                      <span class="text-xs text-gray-400">—</span>
+                    </template>
+                  </td>
+                  <td class="px-4 py-3">
+                    <template x-if="getMemberKpiData(m.id)">
+                      <div class="min-w-[80px]">
+                        <div class="text-xs text-gray-600 mb-1" x-text="`${formatVND(getMemberRevenue(m.id))}`"></div>
+                        <div class="h-1.5 bg-gray-100 rounded-full overflow-hidden">
+                          <div class="h-full bg-emerald-500 rounded-full" :style="`width:${Math.min(getMemberRevPct(m.id),100)}%`"></div>
+                        </div>
+                      </div>
+                    </template>
+                    <template x-if="!getMemberKpiData(m.id)">
+                      <span class="text-xs text-gray-400">—</span>
+                    </template>
+                  </td>
+                  <td class="px-4 py-3 text-center">
+                    <span class="font-bold text-sm" :class="kpiStatusColor(getMemberOverallPct(m.id))" x-text="`${getMemberOverallPct(m.id)}%`"></span>
+                  </td>
+                  <td class="px-4 py-3">
+                    <template x-if="getMemberKpiData(m.id)">
+                      <span class="px-2 py-0.5 rounded-full text-xs font-semibold"
+                            :style="`background:${getKpiStatus(getMemberOverallPct(m.id)).bg};color:${getKpiStatus(getMemberOverallPct(m.id)).textColor};border:1px solid ${getKpiStatus(getMemberOverallPct(m.id)).border}`"
+                            x-text="getKpiStatus(getMemberOverallPct(m.id)).label"></span>
+                    </template>
+                    <template x-if="!getMemberKpiData(m.id)">
+                      <span class="text-xs text-gray-400">Chưa có tháng này</span>
+                    </template>
+                  </td>
+                </tr>
+              </template>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- S7 RANKING -->
+    <div x-show="adminTab === 'ranking'" class="p-4 md:p-8">
+      <div class="flex flex-col md:flex-row md:items-center gap-4 mb-6">
+        <h1 class="text-2xl font-bold text-gray-900">🏆 Ranking Sell-out</h1>
+        <div class="flex gap-2 flex-wrap">
+          <select x-model="filterCohortId" class="px-3 py-2 border border-gray-200 rounded-xl text-sm bg-white focus:outline-none">
+            <option value="">Tất cả lứa</option>
+            <template x-for="c in cohorts" :key="c.id">
+              <option :value="c.id" x-text="c.name"></option>
+            </template>
+          </select>
+          <select x-model="filterTeam" class="px-3 py-2 border border-gray-200 rounded-xl text-sm bg-white focus:outline-none">
+            <option value="all">Tất cả team</option>
+            <option value="MKT">MKT</option>
+            <option value="Sales">Sales</option>
+          </select>
+          <select x-model="filterPeriod" class="px-3 py-2 border border-gray-200 rounded-xl text-sm bg-white focus:outline-none">
+            <option :value="currentPeriod">Tháng này</option>
+            <option value="">Tất cả thời gian</option>
+          </select>
+        </div>
+      </div>
+
+      <!-- Podium top 3 -->
+      <template x-if="ranking.length >= 3">
+        <div class="flex items-end justify-center gap-4 mb-8 hidden md:flex">
+          <!-- #2 -->
+          <div class="text-center" style="width:140px">
+            <div class="w-14 h-14 rounded-full bg-gray-100 border-4 border-gray-300 flex items-center justify-center text-2xl font-bold text-gray-600 mx-auto mb-2"
+                 x-text="ranking[1].full_name?.charAt(0)"></div>
+            <p class="text-sm font-semibold text-gray-800 truncate" x-text="ranking[1].full_name"></p>
+            <span class="text-xs px-2 py-0.5 rounded-full font-semibold"
+                  :class="ranking[1].team==='MKT'?'bg-indigo-100 text-indigo-700':'bg-emerald-100 text-emerald-700'"
+                  x-text="ranking[1].team"></span>
+            <p class="text-base font-bold text-gray-900 mt-1" x-text="formatVND(ranking[1].total_revenue)"></p>
+            <div class="h-20 bg-gray-200 rounded-t-xl mt-2 flex items-end justify-center pb-2">
+              <span class="text-2xl font-black text-gray-400">2</span>
+            </div>
+          </div>
+          <!-- #1 -->
+          <div class="text-center" style="width:160px">
+            <div class="text-2xl mb-1">👑</div>
+            <div class="w-16 h-16 rounded-full bg-amber-50 border-4 border-amber-400 flex items-center justify-center text-3xl font-bold text-amber-700 mx-auto mb-2"
+                 x-text="ranking[0].full_name?.charAt(0)"></div>
+            <p class="text-sm font-bold text-gray-900 truncate" x-text="ranking[0].full_name"></p>
+            <span class="text-xs px-2 py-0.5 rounded-full font-semibold"
+                  :class="ranking[0].team==='MKT'?'bg-indigo-100 text-indigo-700':'bg-emerald-100 text-emerald-700'"
+                  x-text="ranking[0].team"></span>
+            <p class="text-lg font-bold text-emerald-600 mt-1" x-text="formatVND(ranking[0].total_revenue)"></p>
+            <div class="h-28 bg-amber-200 rounded-t-xl mt-2 flex items-end justify-center pb-2">
+              <span class="text-3xl font-black text-amber-600">1</span>
+            </div>
+          </div>
+          <!-- #3 -->
+          <div class="text-center" style="width:140px">
+            <div class="w-14 h-14 rounded-full bg-orange-50 border-4 border-orange-300 flex items-center justify-center text-2xl font-bold text-orange-600 mx-auto mb-2"
+                 x-text="ranking[2].full_name?.charAt(0)"></div>
+            <p class="text-sm font-semibold text-gray-800 truncate" x-text="ranking[2].full_name"></p>
+            <span class="text-xs px-2 py-0.5 rounded-full font-semibold"
+                  :class="ranking[2].team==='MKT'?'bg-indigo-100 text-indigo-700':'bg-emerald-100 text-emerald-700'"
+                  x-text="ranking[2].team"></span>
+            <p class="text-base font-bold text-gray-900 mt-1" x-text="formatVND(ranking[2].total_revenue)"></p>
+            <div class="h-14 bg-orange-200 rounded-t-xl mt-2 flex items-end justify-center pb-2">
+              <span class="text-2xl font-black text-orange-500">3</span>
+            </div>
+          </div>
+        </div>
+      </template>
+
+      <div class="grid md:grid-cols-3 gap-6">
+        <!-- Ranking table -->
+        <div class="md:col-span-2 bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden">
+          <template x-if="ranking.length === 0">
+            <div class="p-12 text-center text-gray-400">
+              <div class="text-4xl mb-2 opacity-30">🏆</div>
+              <p>Chưa có dữ liệu sell-out</p>
+            </div>
+          </template>
+          <table x-show="ranking.length > 0" class="w-full text-sm">
+            <thead class="bg-gray-50 border-b border-gray-200">
+              <tr>
+                <th class="text-left px-4 py-3 text-xs font-semibold text-gray-500 uppercase">#</th>
+                <th class="text-left px-4 py-3 text-xs font-semibold text-gray-500 uppercase">Thành viên</th>
+                <th class="text-left px-4 py-3 text-xs font-semibold text-gray-500 uppercase">Team</th>
+                <th class="text-right px-4 py-3 text-xs font-semibold text-gray-500 uppercase">SL</th>
+                <th class="text-right px-4 py-3 text-xs font-semibold text-gray-500 uppercase">Doanh thu</th>
+                <th class="text-right px-4 py-3 text-xs font-semibold text-gray-500 uppercase">Bài đăng</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-gray-50">
+              <template x-for="(r, i) in ranking" :key="r.id">
+                <tr class="hover:bg-gray-50 transition"
+                    :class="i===0?'border-l-4 border-amber-400':i===1?'border-l-4 border-gray-300':i===2?'border-l-4 border-orange-300':''">
+                  <td class="px-4 py-3">
+                    <span class="font-bold text-sm" :class="i===0?'text-amber-500':i===1?'text-gray-400':i===2?'text-orange-400':'text-gray-400'" x-text="i+1"></span>
+                  </td>
+                  <td class="px-4 py-3">
+                    <div class="flex items-center gap-2">
+                      <div class="w-7 h-7 rounded-full bg-indigo-100 flex items-center justify-center text-indigo-700 font-bold text-xs flex-shrink-0"
+                           x-text="r.full_name?.charAt(0)"></div>
+                      <span class="font-medium text-gray-900" x-text="r.full_name"></span>
+                    </div>
+                  </td>
+                  <td class="px-4 py-3">
+                    <span class="px-2 py-0.5 rounded-full text-xs font-semibold"
+                          :class="r.team==='MKT'?'bg-indigo-100 text-indigo-700':'bg-emerald-100 text-emerald-700'"
+                          x-text="r.team"></span>
+                  </td>
+                  <td class="px-4 py-3 text-right font-medium text-gray-700" x-text="r.total_qty"></td>
+                  <td class="px-4 py-3 text-right font-bold text-emerald-600" x-text="formatVND(r.total_revenue)"></td>
+                  <td class="px-4 py-3 text-right text-gray-500" x-text="r.total_posts"></td>
+                </tr>
+              </template>
+            </tbody>
+          </table>
+        </div>
+        <!-- Chart -->
+        <div class="bg-white rounded-2xl border border-gray-200 shadow-sm p-4">
+          <h3 class="font-semibold text-gray-900 text-sm mb-3">Top 5 doanh thu</h3>
+          <div style="position:relative;height:240px">
+            <canvas id="rankingChart"></canvas>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- S8 QUẢN LÝ LỨA -->
+    <div x-show="adminTab === 'cohorts'" class="p-4 md:p-8">
+      <div class="flex items-center justify-between mb-6">
+        <h1 class="text-2xl font-bold text-gray-900">🎓 Quản lý lứa</h1>
+        <button @click="cohortForm={name:'',team:'Cả hai',startDate:''}; showModal='cohort'"
+                class="px-4 py-2 bg-indigo-600 text-white rounded-xl text-sm font-semibold hover:bg-indigo-700 transition">
+          + Tạo lứa mới
+        </button>
+      </div>
+      <template x-if="cohorts.length === 0">
+        <div class="bg-white rounded-2xl border border-dashed border-gray-300 p-12 text-center">
+          <div class="text-4xl mb-3 opacity-30">📋</div>
+          <p class="font-semibold text-gray-600 mb-1">Chưa có lứa thực tập nào</p>
+          <p class="text-sm text-gray-400">Tạo lứa đầu tiên để bắt đầu</p>
+        </div>
+      </template>
+      <div class="grid md:grid-cols-2 gap-4">
+        <template x-for="c in cohorts" :key="c.id">
+          <div class="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden"
+               :class="c.status==='archived'?'opacity-60':''">
+            <div class="p-5">
+              <div class="flex items-start justify-between mb-3">
+                <h3 class="font-bold text-gray-900" x-text="c.name"></h3>
+                <span class="px-2 py-0.5 rounded-full text-xs font-semibold"
+                      :class="c.status==='active'?'bg-emerald-100 text-emerald-700':'bg-gray-100 text-gray-500'"
+                      x-text="c.status==='active'?'Đang hoạt động':'Đã kết thúc'"></span>
+              </div>
+              <div class="flex gap-4 text-xs text-gray-500 mb-4">
+                <span>📅 <span x-text="c.start_date || 'Chưa đặt ngày'"></span></span>
+                <span>👥 <span x-text="members.filter(m=>m.cohort_id===c.id).length"></span> thành viên</span>
+                <span>🏷️ <span x-text="c.team"></span></span>
+              </div>
+              <!-- Progress -->
+              <div class="mb-4">
+                <div class="flex justify-between text-xs text-gray-500 mb-1">
+                  <span>Hoàn thành KPI tháng này</span>
+                  <span class="font-semibold text-indigo-600" x-text="`${getCohortAvgKpi(c.id)}%`"></span>
+                </div>
+                <div class="h-2 bg-gray-100 rounded-full overflow-hidden">
+                  <div class="h-full bg-indigo-500 rounded-full progress-bar" :style="`width:${getCohortAvgKpi(c.id)}%`"></div>
+                </div>
+              </div>
+              <div class="flex gap-2 flex-wrap">
+                <button @click="adminTab='members'; filterCohortId=c.id"
+                        class="px-3 py-1.5 bg-gray-100 text-gray-700 rounded-xl text-xs font-semibold hover:bg-gray-200 transition">
+                  Xem thành viên
+                </button>
+                <template x-if="c.status==='active'">
+                  <button @click="doSaveCohortResult(c.id)"
+                          class="px-3 py-1.5 bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-xl text-xs font-semibold hover:bg-emerald-100 transition">
+                    💾 Lưu kết quả
+                  </button>
+                </template>
+                <template x-if="c.status==='active'">
+                  <button @click="doArchiveCohort(c.id)"
+                          class="px-3 py-1.5 bg-gray-50 text-gray-500 border border-gray-200 rounded-xl text-xs font-semibold hover:bg-gray-100 transition">
+                    Kết thúc
+                  </button>
+                </template>
+                <button @click="doDeleteCohort(c.id)"
+                        class="px-3 py-1.5 text-red-500 rounded-xl text-xs font-semibold hover:bg-red-50 transition">
+                  Xóa
+                </button>
+              </div>
+            </div>
+          </div>
+        </template>
+      </div>
+    </div>
+
+    <!-- S9 THÀNH VIÊN -->
+    <div x-show="adminTab === 'members'" class="p-4 md:p-8">
+      <div class="flex flex-col md:flex-row md:items-center gap-4 mb-6">
+        <h1 class="text-2xl font-bold text-gray-900">👥 Thành viên</h1>
+        <div class="flex gap-2 flex-wrap">
+          <select x-model="filterCohortId" class="px-3 py-2 border border-gray-200 rounded-xl text-sm bg-white focus:outline-none">
+            <option value="">Tất cả lứa</option>
+            <template x-for="c in cohorts" :key="c.id">
+              <option :value="c.id" x-text="c.name"></option>
+            </template>
+          </select>
+          <div class="flex rounded-xl border border-gray-200 overflow-hidden bg-white">
+            <template x-for="t in [{v:'all',l:'Tất cả'},{v:'MKT',l:'MKT'},{v:'Sales',l:'Sales'}]" :key="t.v">
+              <button @click="filterTeam=t.v" :class="filterTeam===t.v?'bg-indigo-600 text-white':'text-gray-600 hover:bg-gray-50'" class="px-3 py-2 text-sm font-medium transition" x-text="t.l"></button>
+            </template>
+          </div>
+          <input x-model="searchMember" type="text" placeholder="🔍 Tìm tên..."
+                 class="px-3 py-2 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-300">
+        </div>
+      </div>
+      <div class="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden">
+        <template x-if="filteredMembers.length === 0">
+          <div class="p-12 text-center text-gray-400">
+            <div class="text-4xl mb-2 opacity-30">👥</div>
+            <p>Chưa có thành viên nào</p>
+          </div>
+        </template>
+        <div class="overflow-x-auto">
+          <table x-show="filteredMembers.length > 0" class="w-full text-sm">
+            <thead class="bg-gray-50 border-b border-gray-200">
+              <tr>
+                <th class="text-left px-4 py-3 text-xs font-semibold text-gray-500 uppercase">Thành viên</th>
+                <th class="text-left px-4 py-3 text-xs font-semibold text-gray-500 uppercase">Team</th>
+                <th class="text-left px-4 py-3 text-xs font-semibold text-gray-500 uppercase">Lứa</th>
+                <th class="text-left px-4 py-3 text-xs font-semibold text-gray-500 uppercase">KPI Bài đăng</th>
+                <th class="text-left px-4 py-3 text-xs font-semibold text-gray-500 uppercase">KPI Doanh thu</th>
+                <th class="text-right px-4 py-3 text-xs font-semibold text-gray-500 uppercase">Actions</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-gray-50">
+              <template x-for="m in filteredMembers" :key="m.id">
+                <tr class="hover:bg-gray-50 transition">
+                  <td class="px-4 py-3">
+                    <div class="flex items-center gap-2">
+                      <div class="w-8 h-8 rounded-full bg-indigo-100 flex items-center justify-center text-indigo-700 font-bold text-xs flex-shrink-0"
+                           x-text="m.full_name?.charAt(0)"></div>
+                      <div>
+                        <p class="font-medium text-gray-900" x-text="m.full_name"></p>
+                        <p class="text-xs text-gray-400" x-text="m.email"></p>
+                      </div>
+                    </div>
+                  </td>
+                  <td class="px-4 py-3">
+                    <span class="px-2 py-0.5 rounded-full text-xs font-semibold"
+                          :class="m.team==='MKT'?'bg-indigo-100 text-indigo-700':'bg-emerald-100 text-emerald-700'"
+                          x-text="m.team"></span>
+                  </td>
+                  <td class="px-4 py-3 text-sm text-gray-500" x-text="m.cohorts?.name || '—'"></td>
+                  <td class="px-4 py-3 text-sm text-gray-600">
+                    <span x-text="getMemberKpiData(m.id) ? getMemberKpiData(m.id).target_posts + ' bài' : 'Chưa đặt'" class="text-xs"></span>
+                  </td>
+                  <td class="px-4 py-3 text-sm text-gray-600">
+                    <span x-text="getMemberKpiData(m.id) ? formatVND(getMemberKpiData(m.id).target_revenue) : 'Chưa đặt'" class="text-xs"></span>
+                  </td>
+                  <td class="px-4 py-3 text-right">
+                    <div class="flex justify-end gap-2">
+                      <button @click="openKpiModal(m)"
+                              class="px-3 py-1.5 bg-indigo-50 text-indigo-700 border border-indigo-200 rounded-xl text-xs font-semibold hover:bg-indigo-100 transition">
+                        Sửa KPI
+                      </button>
+                      <button @click="doDeleteMember(m.id)"
+                              class="px-2 py-1.5 text-red-500 hover:bg-red-50 rounded-xl text-xs font-semibold transition">
+                        Xóa
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              </template>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- S10 THÔNG BÁO -->
+    <div x-show="adminTab === 'announcement'" class="p-4 md:p-8 max-w-2xl">
+      <h1 class="text-2xl font-bold text-gray-900 mb-6">📣 Thông báo</h1>
+      <div class="bg-white rounded-2xl border border-gray-200 shadow-sm p-6">
+        <!-- Toggle -->
+        <div class="flex items-center justify-between mb-5 pb-5 border-b border-gray-100">
+          <div>
+            <p class="font-semibold text-gray-900">Bật thông báo</p>
+            <p class="text-xs text-gray-400 mt-0.5">Sinh viên sẽ thấy modal khi mở app</p>
+          </div>
+          <button @click="announcementForm.enabled = !announcementForm.enabled"
+                  :class="announcementForm.enabled ? 'bg-indigo-600' : 'bg-gray-300'"
+                  class="relative w-12 h-6 rounded-full transition-colors">
+            <span class="absolute top-0.5 left-0.5 w-5 h-5 bg-white rounded-full shadow transition-transform"
+                  :class="announcementForm.enabled ? 'translate-x-6' : 'translate-x-0'"></span>
+          </button>
+        </div>
+        <div class="space-y-4">
+          <div>
+            <label class="block text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1.5">Tiêu đề</label>
+            <input x-model="announcementForm.title" type="text" placeholder="VD: Cập nhật quy định báo cáo tuần này"
+                   class="w-full px-4 py-3 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-300">
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1.5">Nội dung</label>
+            <textarea x-model="announcementForm.content" rows="5"
+                      placeholder="- Nội dung 1&#10;- Nội dung 2&#10;* Ghi chú..."
+                      class="w-full px-4 py-3 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-300 resize-none"></textarea>
+            <p class="text-xs text-gray-400 mt-1">Xuống dòng sẽ hiển thị đúng trong modal</p>
+          </div>
+        </div>
+        <div class="flex gap-2 mt-5">
+          <button @click="doSaveAnnouncement()" :disabled="annLoading"
+                  class="flex-1 py-3 bg-indigo-600 text-white font-semibold rounded-xl hover:bg-indigo-700 transition text-sm disabled:opacity-50">
+            <span x-show="!annLoading">Lưu thông báo</span>
+            <span x-show="annLoading">Đang lưu...</span>
+          </button>
+          <button @click="showModal='announcement-preview'"
+                  class="px-4 py-3 bg-gray-100 text-gray-700 font-semibold rounded-xl hover:bg-gray-200 transition text-sm">
+            Xem thử
+          </button>
+          <button @click="loadAnnouncementForm()"
+                  class="px-4 py-3 text-gray-500 font-semibold rounded-xl hover:bg-gray-100 transition text-sm">
+            Đặt lại
+          </button>
+        </div>
+        <template x-if="announcement?.updated_at">
+          <p class="text-xs text-gray-400 mt-3">Cập nhật lần cuối: <span x-text="formatTime(announcement.updated_at)"></span></p>
+        </template>
+      </div>
+    </div>
+
+    <!-- S11 HALL OF FAME -->
+    <div x-show="adminTab === 'thanhtich'" class="p-4 md:p-8">
+      <h1 class="text-2xl font-bold text-gray-900 mb-2">🌟 Thành Tích Nổi Bật</h1>
+      <p class="text-gray-500 text-sm mb-6">Kết quả các lứa thực tập đã kết thúc</p>
+      <template x-if="cohortResults.length === 0">
+        <div class="bg-white rounded-2xl border border-dashed border-gray-300 p-12 text-center">
+          <div class="text-5xl mb-3 opacity-30">🌟</div>
+          <p class="font-semibold text-gray-600 mb-1">Chưa có kết quả lứa nào</p>
+          <p class="text-sm text-gray-400">Vào <strong>Quản lý lứa</strong> → bấm <strong>Lưu kết quả</strong> để lưu lại</p>
+        </div>
+      </template>
+      <div class="space-y-4">
+        <template x-for="result in cohortResults" :key="result.id">
+          <div class="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden">
+            <div class="bg-gradient-to-r from-amber-50 to-yellow-50 border-b border-amber-100 p-4 flex items-center justify-between">
+              <div>
+                <h3 class="font-bold text-gray-900" x-text="result.cohort_name"></h3>
+                <p class="text-xs text-gray-500 mt-0.5">
+                  <span x-text="result.cohort_team"></span> ·
+                  <span x-text="result.total_members"></span> thành viên ·
+                  Lưu <span x-text="formatTime(result.saved_at)"></span>
+                </p>
+              </div>
+              <div class="text-right">
+                <p class="text-2xl font-black text-amber-600" x-text="`${result.top_members.length}`"></p>
+                <p class="text-xs text-gray-400">xuất sắc</p>
+              </div>
+            </div>
+            <div class="p-4">
+              <template x-if="result.top_members.length === 0">
+                <p class="text-sm text-gray-400 text-center py-4">Không có thành viên nào đạt cả 2 chỉ số ≥ 80%</p>
+              </template>
+              <div class="space-y-3">
+                <template x-for="(member, idx) in result.top_members" :key="member.name">
+                  <div class="p-3 bg-gray-50 rounded-xl">
+                    <div class="flex items-center gap-2 mb-2">
+                      <span class="text-base font-black w-5 text-center flex-shrink-0"
+                            :class="idx===0?'text-amber-500':idx===1?'text-gray-400':idx===2?'text-orange-400':'text-gray-500'"
+                            x-text="idx+1"></span>
+                      <div class="w-7 h-7 rounded-full bg-indigo-100 flex items-center justify-center text-indigo-700 font-bold text-xs flex-shrink-0"
+                           x-text="member.name?.charAt(0)"></div>
+                      <p class="font-semibold text-gray-900 text-sm flex-1 min-w-0 truncate" x-text="member.name"></p>
+                      <span :class="member.team==='MKT'?'bg-indigo-100 text-indigo-700':'bg-emerald-100 text-emerald-700'"
+                            class="px-2 py-0.5 rounded-full text-xs font-semibold flex-shrink-0" x-text="member.team"></span>
+                      <span class="px-2 py-0.5 rounded-full text-xs font-semibold flex-shrink-0"
+                            :class="(member.post_pct > 100 || member.revenue_pct > 100) ? 'bg-amber-100 text-amber-700' : 'bg-emerald-100 text-emerald-700'"
+                            x-text="(member.post_pct > 100 || member.revenue_pct > 100) ? 'Vượt mức' : 'Hoàn thành'"></span>
+                    </div>
+                    <div class="ml-7 grid grid-cols-2 gap-x-4 gap-y-1.5">
+                      <!-- Bài đăng -->
+                      <div>
+                        <div class="flex items-center justify-between text-xs mb-1">
+                          <span class="text-gray-500">📝 Bài đăng</span>
+                          <span class="font-semibold ml-2 whitespace-nowrap"
+                                :class="member.post_pct >= 100 ? 'text-emerald-600' : 'text-indigo-600'"
+                                x-text="member.total_posts + ' bài' + (member.post_pct >= 100 ? ' · Đạt ✓' : '')"></span>
+                        </div>
+                        <div class="h-2 bg-gray-200 rounded-full overflow-hidden" style="max-width:180px">
+                          <div class="h-full rounded-full" :class="member.post_pct >= 100 ? 'bg-emerald-500' : 'bg-indigo-400'"
+                               :style="'width:' + Math.min(member.post_pct,100) + '%'"></div>
+                        </div>
+                      </div>
+                      <!-- Doanh thu -->
+                      <div>
+                        <div class="flex items-center justify-between text-xs mb-1">
+                          <span class="text-gray-500">💰 Doanh thu</span>
+                          <span class="font-semibold ml-2 whitespace-nowrap"
+                                :class="member.revenue_pct >= 100 ? 'text-emerald-600' : 'text-amber-600'"
+                                x-text="formatVND(member.total_revenue) + (member.revenue_pct >= 100 ? ' · Đạt ✓' : '')"></span>
+                        </div>
+                        <div class="h-2 bg-gray-200 rounded-full overflow-hidden" style="max-width:180px">
+                          <div class="h-full rounded-full" :class="member.revenue_pct >= 100 ? 'bg-emerald-500' : 'bg-amber-400'"
+                               :style="'width:' + Math.min(member.revenue_pct,100) + '%'"></div>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </template>
+              </div>
+              <div class="mt-3 pt-3 border-t border-gray-100 flex justify-end">
+                <button @click="doDeleteCohortResult(result.id)"
+                        class="text-xs text-red-400 hover:text-red-600 font-medium transition">
+                  Xóa kết quả này
+                </button>
+              </div>
+            </div>
+          </div>
+        </template>
+      </div>
+    </div>
+  </main>
+
+  <!-- Bottom nav mobile admin -->
+  <nav class="md:hidden fixed bottom-0 left-0 right-0 bg-white border-t border-gray-200 flex z-30 overflow-x-auto">
+    <button @click="adminTab='dashboard'" :class="adminTab==='dashboard'?'text-indigo-600':'text-gray-400'" class="flex-1 flex flex-col items-center py-2 gap-0.5 text-xs font-medium min-w-[56px]">
+      <span class="text-lg">📊</span>Dashboard
+    </button>
+    <button @click="adminTab='ranking'; $nextTick(()=>renderChart())" :class="adminTab==='ranking'?'text-indigo-600':'text-gray-400'" class="flex-1 flex flex-col items-center py-2 gap-0.5 text-xs font-medium min-w-[56px]">
+      <span class="text-lg">🏆</span>Ranking
+    </button>
+    <button @click="adminTab='cohorts'" :class="adminTab==='cohorts'?'text-indigo-600':'text-gray-400'" class="flex-1 flex flex-col items-center py-2 gap-0.5 text-xs font-medium min-w-[56px]">
+      <span class="text-lg">🎓</span>Lứa
+    </button>
+    <button @click="adminTab='members'" :class="adminTab==='members'?'text-indigo-600':'text-gray-400'" class="flex-1 flex flex-col items-center py-2 gap-0.5 text-xs font-medium min-w-[56px]">
+      <span class="text-lg">👥</span>Thành viên
+    </button>
+    <button @click="adminTab='thanhtich'" :class="adminTab==='thanhtich'?'text-indigo-600':'text-gray-400'" class="flex-1 flex flex-col items-center py-2 gap-0.5 text-xs font-medium min-w-[56px]">
+      <span class="text-lg">🌟</span>Hall
+    </button>
+    <button @click="doLogout()" class="flex-1 flex flex-col items-center py-2 gap-0.5 text-xs font-medium text-red-400 min-w-[56px]">
+      <span class="text-lg">👋</span>Thoát
+    </button>
+  </nav>
+</div>
+
+<!-- ══════════════════════════════════════════
+     MODALS
+══════════════════════════════════════════ -->
+
+<!-- Modal tạo lứa -->
+<div x-show="showModal === 'cohort'" class="fixed inset-0 z-50 flex items-center justify-center p-4 modal-backdrop bg-black/40">
+  <div class="bg-white rounded-2xl shadow-2xl w-full max-w-md p-6"
+       x-transition:enter="transition ease-out duration-300"
+       x-transition:enter-start="opacity-0 scale-95"
+       x-transition:enter-end="opacity-100 scale-100"
+       @click.stop>
+    <h3 class="text-lg font-bold text-gray-900 mb-5">🎓 Tạo lứa thực tập mới</h3>
+    <div class="space-y-4">
+      <div>
+        <label class="block text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1.5">Tên lứa *</label>
+        <input x-model="cohortForm.name" type="text" placeholder="VD: Lứa T1/2025"
+               class="w-full px-4 py-3 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-300">
+      </div>
+      <div>
+        <label class="block text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1.5">Team</label>
+        <div class="flex gap-2">
+          <template x-for="t in ['MKT','Sales','Cả hai']" :key="t">
+            <button @click="cohortForm.team=t"
+                    :class="cohortForm.team===t?'bg-indigo-600 text-white border-indigo-600':'bg-white text-gray-600 border-gray-200 hover:border-indigo-400'"
+                    class="flex-1 py-2.5 border-2 rounded-xl text-sm font-semibold transition-all" x-text="t"></button>
+          </template>
+        </div>
+      </div>
+      <div>
+        <label class="block text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1.5">Ngày bắt đầu</label>
+        <input x-model="cohortForm.startDate" type="date"
+               class="w-full px-4 py-3 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-300">
+      </div>
+    </div>
+    <div class="flex gap-2 mt-6">
+      <button @click="showModal=''" class="flex-1 py-3 bg-gray-100 text-gray-700 font-semibold rounded-xl hover:bg-gray-200 transition text-sm">Hủy</button>
+      <button @click="doCreateCohort()" :disabled="cohortLoading"
+              class="flex-1 py-3 bg-indigo-600 text-white font-semibold rounded-xl hover:bg-indigo-700 transition text-sm disabled:opacity-50">
+        <span x-show="!cohortLoading">Tạo lứa →</span>
+        <span x-show="cohortLoading">Đang tạo...</span>
+      </button>
+    </div>
+  </div>
+</div>
+
+<!-- Modal KPI -->
+<div x-show="showModal === 'kpi'" class="fixed inset-0 z-50 flex items-center justify-center p-4 modal-backdrop bg-black/40">
+  <div class="bg-white rounded-2xl shadow-2xl w-full max-w-md p-6"
+       x-transition:enter="transition ease-out duration-300"
+       x-transition:enter-start="opacity-0 scale-95"
+       x-transition:enter-end="opacity-100 scale-100"
+       @click.stop>
+    <h3 class="text-lg font-bold text-gray-900 mb-1">⚙️ Đặt KPI</h3>
+    <p class="text-sm text-gray-500 mb-5" x-text="editingMember?.full_name || ''"></p>
+    <div class="space-y-4">
+      <div>
+        <label class="block text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1.5">Loại KPI</label>
+        <div class="flex gap-2">
+          <button @click="kpiForm.periodType='monthly'; kpiForm.period=currentPeriod"
+                  :class="kpiForm.periodType==='monthly'?'bg-indigo-600 text-white border-indigo-600':'bg-white text-gray-600 border-gray-200'"
+                  class="flex-1 py-2.5 border-2 rounded-xl text-sm font-semibold transition-all">Theo tháng</button>
+          <button @click="kpiForm.periodType='fixed'; kpiForm.period=null"
+                  :class="kpiForm.periodType==='fixed'?'bg-indigo-600 text-white border-indigo-600':'bg-white text-gray-600 border-gray-200'"
+                  class="flex-1 py-2.5 border-2 rounded-xl text-sm font-semibold transition-all">Cố định</button>
+        </div>
+      </div>
+      <div x-show="kpiForm.periodType==='monthly'">
+        <label class="block text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1.5">Tháng</label>
+        <input x-model="kpiForm.period" type="month"
+               class="w-full px-4 py-3 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-300">
+      </div>
+      <div class="grid grid-cols-2 gap-3">
+        <div>
+          <label class="block text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1.5">Mục tiêu bài đăng</label>
+          <input x-model.number="kpiForm.targetPosts" type="number" min="0" placeholder="0"
+                 class="w-full px-4 py-3 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-300">
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1.5">Doanh thu (VNĐ)</label>
+          <input x-model.number="kpiForm.targetRevenue" type="number" min="0" placeholder="0"
+                 class="w-full px-4 py-3 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-300">
+        </div>
+      </div>
+      <template x-if="kpiForm.targetRevenue > 0">
+        <p class="text-xs text-emerald-600 font-semibold">= <span x-text="formatVND(kpiForm.targetRevenue)"></span></p>
+      </template>
+    </div>
+    <div class="flex gap-2 mt-6">
+      <button @click="showModal=''; editingMember=null" class="flex-1 py-3 bg-gray-100 text-gray-700 font-semibold rounded-xl hover:bg-gray-200 transition text-sm">Hủy</button>
+      <button @click="doSaveKpi()" :disabled="kpiLoading"
+              class="flex-1 py-3 bg-indigo-600 text-white font-semibold rounded-xl hover:bg-indigo-700 transition text-sm disabled:opacity-50">
+        <span x-show="!kpiLoading">Lưu KPI →</span>
+        <span x-show="kpiLoading">Đang lưu...</span>
+      </button>
+    </div>
+  </div>
+</div>
+
+<!-- Modal announcement preview -->
+<div x-show="showModal === 'announcement-preview'" class="fixed inset-0 z-50 flex items-center justify-center p-4 modal-backdrop bg-black/40">
+  <div class="bg-white rounded-2xl shadow-2xl max-w-md w-full p-6"
+       x-transition:enter="transition ease-out duration-300"
+       x-transition:enter-start="opacity-0 scale-95"
+       x-transition:enter-end="opacity-100 scale-100">
+    <div class="flex items-start gap-4 mb-4">
+      <div class="w-12 h-12 rounded-2xl bg-indigo-100 flex items-center justify-center text-2xl flex-shrink-0">🔔</div>
+      <div>
+        <h3 class="font-bold text-gray-900 text-lg" x-text="announcementForm.title || 'Thông báo'"></h3>
+        <p class="text-xs text-gray-400 mt-0.5">Xem thử</p>
+      </div>
+    </div>
+    <div class="bg-gray-50 rounded-xl p-4 text-sm text-gray-700 whitespace-pre-line mb-5"
+         x-text="announcementForm.content || 'Chưa có nội dung'"></div>
+    <button @click="showModal=''" class="w-full py-3 bg-indigo-600 text-white font-semibold rounded-xl hover:bg-indigo-700 transition text-sm">Đóng xem thử</button>
+  </div>
+</div>
+
+<!-- Chart.js ĐẶT CUỐI BODY -->
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+
+<script>
+// ══════════════════════════════════════════
+// SUPABASE INIT
+// ══════════════════════════════════════════
+const SUPABASE_URL  = 'https://xltangpsacijbmvynjct.supabase.co'
+const SUPABASE_ANON = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InhsdGFuZ3BzYWNpamJtdnluamN0Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzM4NjcxMjAsImV4cCI6MjA4OTQ0MzEyMH0.APUvAPzG7m4dWaABfZnoRZmKdj6uKMyyIUPvljCv1AM'
+const _supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON)
+
+// ══════════════════════════════════════════
+// CONSTANTS
+// ══════════════════════════════════════════
+const PLATFORM_COLORS = {
+  Facebook:  { bg: '#1877F2' },
+  TikTok:    { bg: '#000000' },
+  Instagram: { bg: '#E1306C' },
+  YouTube:   { bg: '#FF0000' }
+}
+
+// ══════════════════════════════════════════
+// HELPERS
+// ══════════════════════════════════════════
+function getKpiStatus(pct) {
+  if (pct >= 90) return { label: 'Xuất sắc',    textColor: '#065F46', bg: '#ECFDF5', border: '#A7F3D0' }
+  if (pct >= 70) return { label: 'Đang tốt',    textColor: '#3730A3', bg: '#EEF2FF', border: '#C7D2FE' }
+  if (pct >= 40) return { label: 'Cần cố gắng', textColor: '#92400E', bg: '#FFFBEB', border: '#FDE68A' }
+  return           { label: 'Chưa đạt',          textColor: '#991B1B', bg: '#FEF2F2', border: '#FECACA' }
+}
+
+// ══════════════════════════════════════════
+// ALPINE APP
+// ══════════════════════════════════════════
+function app() {
+  return {
+    // Routing
+    currentPage: 'landing',
+    authView: 'register',
+    studentTab: 'home',
+    adminTab: 'dashboard',
+    activityFilter: 'all',
+
+    // User
+    currentUser: null,
+    currentMember: null,
+    isAdmin: false,
+
+    // Data
+    cohorts: [],
+    activeCohorts: [],
+    members: [],
+    posts: [],
+    sales: [],
+    kpis: [],
+    myPosts: [],
+    mySales: [],
+    announcement: null,
+    cohortResults: [],
+
+    // Filters
+    filterCohortId: '',
+    filterTeam: 'all',
+    filterPeriod: '',
+    searchMember: '',
+
+    // Forms
+    registerForm: { fullName: '', email: '', password: '', cohortId: '', team: 'MKT' },
+    loginForm: { email: '', password: '' },
+    adminPass: '',
+    postForm: { platform: 'Facebook', link: '', note: '' },
+    saleForm: { item: '', channel: 'Online', qty: 1, revenue: '' },
+    kpiForm: { memberId: '', periodType: 'monthly', period: '', targetPosts: 0, targetRevenue: 0 },
+    cohortForm: { name: '', team: 'Cả hai', startDate: '' },
+    announcementForm: { id: null, title: '', content: '', enabled: true },
+
+    // UI
+    loading: false,
+    authLoading: false,
+    postLoading: false,
+    saleLoading: false,
+    kpiLoading: false,
+    cohortLoading: false,
+    annLoading: false,
+    showModal: '',
+    showAnnouncement: false,
+    toast: { show: false, message: '', type: 'success' },
+    editingMember: null,
+    chartInstance: null,
+    postLinkError: '',
+    saleRevenueError: '',
+
+    // ── COMPUTED ────────────────────────────
+    get currentPeriod() {
+      return new Date().toISOString().slice(0, 7)
+    },
+    get filteredMembers() {
+      return this.members
+        .filter(m => !this.filterCohortId || m.cohort_id === this.filterCohortId)
+        .filter(m => this.filterTeam === 'all' || m.team === this.filterTeam)
+        .filter(m => !this.searchMember || m.full_name.toLowerCase().includes(this.searchMember.toLowerCase()))
+    },
+    get ranking() {
+      const period = this.filterPeriod || this.currentPeriod
+      return this.members
+        .filter(m => !this.filterCohortId || m.cohort_id === this.filterCohortId)
+        .filter(m => this.filterTeam === 'all' || m.team === this.filterTeam)
+        .map(member => {
+          const mSales = this.sales.filter(s => s.member_id === member.id && (!period || s.created_at.startsWith(period)))
+          const mPosts = this.posts.filter(p => p.member_id === member.id && (!period || p.created_at.startsWith(period)))
+          return {
+            ...member,
+            total_qty:     mSales.reduce((s, x) => s + x.qty, 0),
+            total_revenue: mSales.reduce((s, x) => s + x.revenue, 0),
+            total_posts:   mPosts.length
+          }
+        })
+        .sort((a, b) => b.total_revenue - a.total_revenue)
+    },
+    get myKpi() {
+      if (!this.currentMember) return null
+      const period = this.currentPeriod
+      const matches = this.kpis.filter(k => k.member_id === this.currentMember.id &&
+        (k.period === period || k.period_type === 'fixed'))
+      if (matches.length === 0) return null
+      const fixed = matches.find(k => k.period_type === 'fixed')
+      if (fixed) return fixed
+      return matches.sort((a, b) => new Date(b.created_at) - new Date(a.created_at))[0]
+    },
+    get myPostCount() {
+      if (!this.currentMember) return 0
+      return this.myPosts.filter(p => p.created_at.startsWith(this.currentPeriod)).length
+    },
+    get myRevenue() {
+      if (!this.currentMember) return 0
+      return this.mySales.filter(s => s.created_at.startsWith(this.currentPeriod)).reduce((s, x) => s + x.revenue, 0)
+    },
+    get myPostPct() {
+      if (!this.myKpi || this.myKpi.target_posts === 0) return 0
+      return Math.min(Math.round(this.myPostCount / this.myKpi.target_posts * 100), 100)
+    },
+    get myRevPct() {
+      if (!this.myKpi || this.myKpi.target_revenue === 0) return 0
+      return Math.min(Math.round(this.myRevenue / this.myKpi.target_revenue * 100), 100)
+    },
+    get recentActivity() {
+      const postItems = this.myPosts.map(p => ({ ...p, type: 'post' }))
+      const saleItems = this.mySales.map(s => ({ ...s, type: 'sale' }))
+      let all = [...postItems, ...saleItems].sort((a, b) => new Date(b.created_at) - new Date(a.created_at)).slice(0, 10)
+      if (this.activityFilter === 'posts') all = all.filter(i => i.type === 'post')
+      if (this.activityFilter === 'sales') all = all.filter(i => i.type === 'sale')
+      return all
+    },
+    get dashboardStats() {
+      const period = this.currentPeriod
+      const mids = this.filteredMembers.map(m => m.id)
+      const filtPosts = this.posts.filter(p => mids.includes(p.member_id))
+      const filtSales = this.sales.filter(s => mids.includes(s.member_id) && s.created_at.startsWith(period))
+      const totalRevenue = filtSales.reduce((s, x) => s + x.revenue, 0)
+
+      // Average KPI
+      let totalPct = 0, countWithKpi = 0
+      this.filteredMembers.forEach(m => {
+        const kpi = this.getMemberKpiData(m.id)
+        if (kpi) {
+          totalPct += this.getMemberOverallPct(m.id)
+          countWithKpi++
+        }
+      })
+      return {
+        totalPosts: filtPosts.length,
+        totalRevenue,
+        avgKpi: countWithKpi > 0 ? Math.round(totalPct / countWithKpi) : 0
+      }
+    },
+
+    // ── INIT ────────────────────────────────
+    async init() {
+      this.loading = true
+      if (localStorage.getItem('mediateam_admin') === 'true') {
+        this.isAdmin = true
+        this.currentPage = 'admin'
+        await this.loadAdminData()
+        this.loading = false
+        return
+      }
+      const { data: { user } } = await _supabase.auth.getUser()
+      if (user) {
+        this.currentUser = user
+        const { data: member } = await _supabase.from('members').select('*, cohorts(name, team, status)').eq('user_id', user.id).single()
+        this.currentMember = member
+        this.currentPage = 'student'
+        await this.loadStudentData()
+        this.loading = false
+        return
+      }
+      this.loading = false
+      this.currentPage = 'landing'
+    },
+
+    // ── LOAD DATA ───────────────────────────
+    async loadActiveCohorts() {
+      const { data } = await _supabase.from('cohorts').select('*').eq('status', 'active').order('created_at', { ascending: false })
+      this.activeCohorts = data || []
+    },
+
+    async loadStudentData() {
+      if (!this.currentMember) return
+      const memberId = this.currentMember.id
+      const period = this.currentPeriod
+
+      const [postsRes, salesRes, kpiRes] = await Promise.all([
+        _supabase.from('posts').select('*').eq('member_id', memberId).order('created_at', { ascending: false }).limit(20),
+        _supabase.from('sales').select('*').eq('member_id', memberId).order('created_at', { ascending: false }).limit(20),
+        _supabase.from('kpis').select('*').eq('member_id', memberId)
+      ])
+      this.myPosts = postsRes.data || []
+      this.mySales = salesRes.data || []
+      this.kpis    = kpiRes.data   || []
+      await this.checkAnnouncement()
+    },
+
+    async loadAdminData() {
+      const [cohortsRes, membersRes, annRes, crRes] = await Promise.all([
+        _supabase.from('cohorts').select('*').order('created_at', { ascending: false }),
+        _supabase.from('members').select('*, cohorts(name, team)').order('created_at'),
+        _supabase.from('announcements').select('*').order('updated_at', { ascending: false }).limit(1).maybeSingle(),
+        _supabase.from('cohort_results').select('*').order('saved_at', { ascending: false })
+      ])
+      this.cohorts       = cohortsRes.data || []
+      this.members       = membersRes.data || []
+      this.announcement  = annRes.data || null
+      this.cohortResults = crRes.data  || []
+      this.loadAnnouncementForm()
+
+      if (this.members.length > 0) {
+        const memberIds = this.members.map(m => m.id)
+        const period = this.currentPeriod
+
+        const [kpisRes, postsRes, salesRes] = await Promise.all([
+          _supabase.from('kpis').select('*').in('member_id', memberIds),
+          _supabase.from('posts').select('*').in('member_id', memberIds).gte('created_at', `${period}-01`),
+          _supabase.from('sales').select('*').in('member_id', memberIds)
+        ])
+        this.kpis  = kpisRes.data  || []
+        this.posts = postsRes.data || []
+        this.sales = salesRes.data || []
+      }
+      this.filterPeriod = this.currentPeriod
+      await this.checkAnnouncement()
+    },
+
+    // ── AUTH ACTIONS ────────────────────────
+    async doRegister() {
+      if (!this.registerForm.fullName.trim()) return this.showToast('Vui lòng nhập họ tên', 'error')
+      if (!this.registerForm.email.trim())    return this.showToast('Vui lòng nhập email', 'error')
+      if (this.registerForm.password.length < 6) return this.showToast('Mật khẩu phải có ít nhất 6 ký tự', 'error')
+      if (!this.registerForm.cohortId)        return this.showToast('Vui lòng chọn lứa thực tập', 'error')
+
+      this.authLoading = true
+      const { data, error } = await _supabase.auth.signUp({
+        email: this.registerForm.email,
+        password: this.registerForm.password,
+        options: {
+          data: {
+            full_name: this.registerForm.fullName,
+            cohort_id: this.registerForm.cohortId,
+            team: this.registerForm.team
+          }
+        }
+      })
+      this.authLoading = false
+      if (error) return this.showToast(error.message.includes('already registered') ? 'Email này đã được đăng ký' : error.message, 'error')
+
+      // Đăng ký thành công → chuyển sang login, điền sẵn email
+      this.loginForm.email    = this.registerForm.email
+      this.loginForm.password = ''
+      this.registerForm = { fullName: '', email: '', password: '', cohortId: '', team: 'MKT' }
+      this.authView = 'login'
+      this.showToast('Tạo tài khoản thành công! Hãy đăng nhập để tiếp tục 🎉', 'success')
+    },
+
+    async doLogin() {
+      if (!this.loginForm.email || !this.loginForm.password) return this.showToast('Vui lòng điền đầy đủ', 'error')
+      this.authLoading = true
+      const { data, error } = await _supabase.auth.signInWithPassword({ email: this.loginForm.email, password: this.loginForm.password })
+      this.authLoading = false
+      if (error) return this.showToast('Email hoặc mật khẩu không đúng', 'error')
+
+      this.currentUser = data.user
+      const { data: member } = await _supabase.from('members').select('*, cohorts(name, team, status)').eq('user_id', data.user.id).maybeSingle()
+      this.currentMember = member
+      this.currentPage = 'student'
+      await this.loadStudentData()
+      this.showToast('Đăng nhập thành công!', 'success')
+    },
+
+    doAdminLogin() {
+      if (this.adminPass === 'admin2025') {
+        localStorage.setItem('mediateam_admin', 'true')
+        this.isAdmin = true
+        this.adminPass = ''
+        this.currentPage = 'admin'
+        this.loadAdminData()
+        this.showToast('Chào mừng Admin!', 'success')
+      } else {
+        this.showToast('Mật khẩu không đúng', 'error')
+        this.adminPass = ''
+      }
+    },
+
+    async doLogout() {
+      await _supabase.auth.signOut()
+      localStorage.removeItem('mediateam_admin')
+      localStorage.removeItem('mediateam_announcement_seen')
+      this.currentUser = null
+      this.currentMember = null
+      this.isAdmin = false
+      this.currentPage = 'landing'
+      this.cohorts = []; this.members = []; this.posts = []; this.sales = []; this.kpis = []
+      this.myPosts = []; this.mySales = []
+    },
+
+    // ── STUDENT ACTIONS ─────────────────────
+    async submitPost() {
+      this.postLinkError = ''
+      if (!this.postForm.link.trim()) { this.postLinkError = 'Vui lòng nhập link bài viết'; return }
+      if (!this.postForm.link.startsWith('https://')) { this.postLinkError = 'Link phải bắt đầu bằng https://'; return }
+      if (!this.currentMember) return
+
+      this.postLoading = true
+      const { error } = await _supabase.from('posts').insert({
+        member_id: this.currentMember.id,
+        cohort_id: this.currentMember.cohort_id,
+        platform:  this.postForm.platform,
+        link:      this.postForm.link.trim(),
+        note:      this.postForm.note.trim() || null
+      })
+      this.postLoading = false
+      if (error) return this.showToast('Gửi thất bại. Kiểm tra kết nối mạng.', 'error')
+
+      this.postForm.link = ''; this.postForm.note = ''
+      await this.loadStudentData()
+      this.showToast('Báo cáo đã được ghi lại ✓', 'success')
+    },
+
+    async submitSale() {
+      this.saleRevenueError = ''
+      if (!this.saleForm.item.trim()) return this.showToast('Vui lòng nhập tên sản phẩm', 'error')
+      if (!this.saleForm.revenue || Number(this.saleForm.revenue) <= 0) {
+        this.saleRevenueError = 'Doanh thu phải lớn hơn 0'; return
+      }
+      if (!this.currentMember) return
+
+      this.saleLoading = true
+      const { error } = await _supabase.from('sales').insert({
+        member_id: this.currentMember.id,
+        cohort_id: this.currentMember.cohort_id,
+        item:      this.saleForm.item.trim(),
+        channel:   this.saleForm.channel,
+        qty:       this.saleForm.qty,
+        revenue:   Number(this.saleForm.revenue)
+      })
+      this.saleLoading = false
+      if (error) return this.showToast('Ghi nhận thất bại.', 'error')
+
+      this.saleForm.item = ''; this.saleForm.qty = 1; this.saleForm.revenue = ''
+      await this.loadStudentData()
+      this.showToast('Giao dịch đã được ghi nhận ✓', 'success')
+    },
+
+    // ── ADMIN ACTIONS ───────────────────────
+    async doCreateCohort() {
+      if (!this.cohortForm.name.trim()) return this.showToast('Vui lòng nhập tên lứa', 'error')
+      this.cohortLoading = true
+      const { error } = await _supabase.from('cohorts').insert({
+        name: this.cohortForm.name.trim(),
+        team: this.cohortForm.team,
+        start_date: this.cohortForm.startDate || null
+      })
+      this.cohortLoading = false
+      if (error) return this.showToast('Tạo lứa thất bại', 'error')
+      this.showModal = ''
+      await this.loadAdminData()
+      this.showToast('Đã tạo lứa mới ✓', 'success')
+    },
+
+    async doArchiveCohort(id) {
+      if (!confirm('Kết thúc lứa này?')) return
+      const { error } = await _supabase.from('cohorts').update({ status: 'archived' }).eq('id', id)
+      if (error) return this.showToast('Thao tác thất bại', 'error')
+      await this.loadAdminData()
+      this.showToast('Đã kết thúc lứa ✓', 'success')
+    },
+
+    async doDeleteCohort(id) {
+      if (!confirm('Xóa lứa này? Tất cả thành viên và dữ liệu sẽ bị xóa.')) return
+      const { error } = await _supabase.from('cohorts').delete().eq('id', id)
+      if (error) return this.showToast('Xóa thất bại', 'error')
+      await this.loadAdminData()
+      this.showToast('Đã xóa lứa ✓', 'success')
+    },
+
+    openKpiModal(member) {
+      this.editingMember = member
+
+      // Lấy tất cả KPI của member này, ưu tiên:
+      // 1. KPI fixed (nếu có)
+      // 2. KPI tháng hiện tại
+      // 3. KPI mới nhất bất kỳ
+      const memberKpis = this.kpis.filter(k => k.member_id === member.id)
+      const kpi = memberKpis.find(k => k.period_type === 'fixed')
+        || memberKpis.find(k => k.period === this.currentPeriod)
+        || memberKpis.sort((a, b) => new Date(b.created_at) - new Date(a.created_at))[0]
+        || null
+
+      this.kpiForm = {
+        memberId:      member.id,
+        periodType:    kpi?.period_type || 'monthly',
+        period:        kpi?.period || this.currentPeriod,
+        targetPosts:   kpi?.target_posts || 0,
+        targetRevenue: kpi?.target_revenue || 0
+      }
+      this.showModal = 'kpi'
+    },
+
+    async doSaveKpi() {
+      this.kpiLoading = true
+      const memberId   = this.kpiForm.memberId
+      const periodType = this.kpiForm.periodType
+      const period     = periodType === 'monthly' ? this.kpiForm.period : null
+      const targetPosts   = Number(this.kpiForm.targetPosts)   || 0
+      const targetRevenue = Number(this.kpiForm.targetRevenue) || 0
+
+      let error
+
+      // Tìm KPI hiện có của member (fixed hoặc đúng period)
+      const { data: existing } = await _supabase.from('kpis').select('id')
+        .eq('member_id', memberId)
+        .eq('period_type', periodType)
+        .eq(periodType === 'monthly' ? 'period' : 'period_type',
+            periodType === 'monthly' ? period    : 'fixed')
+        .maybeSingle()
+
+      if (existing) {
+        // Đã có → UPDATE record đó
+        const res = await _supabase.from('kpis').update({
+          period_type:    periodType,
+          period:         period,
+          target_posts:   targetPosts,
+          target_revenue: targetRevenue
+        }).eq('id', existing.id)
+        error = res.error
+      } else {
+        // Chưa có → INSERT mới
+        const res = await _supabase.from('kpis').insert({
+          member_id:      memberId,
+          period_type:    periodType,
+          period:         period,
+          target_posts:   targetPosts,
+          target_revenue: targetRevenue
+        })
+        error = res.error
+      }
+      this.kpiLoading = false
+      if (error) return this.showToast('Lưu KPI thất bại: ' + error.message, 'error')
+      this.showModal = ''; this.editingMember = null
+      await this.loadAdminData()
+      this.showToast('KPI đã được cập nhật ✓', 'success')
+    },
+
+    async doDeleteMember(id) {
+      if (!confirm('Xóa thành viên này? Toàn bộ bài đăng và doanh số sẽ bị xóa.')) return
+      const { error } = await _supabase.from('members').delete().eq('id', id)
+      if (error) return this.showToast('Xóa thất bại', 'error')
+      await this.loadAdminData()
+      this.showToast('Đã xóa thành viên ✓', 'success')
+    },
+
+    async doSaveAnnouncement() {
+      if (!this.announcementForm.title.trim()) return this.showToast('Vui lòng nhập tiêu đề', 'error')
+      this.annLoading = true
+      let error
+      if (this.announcementForm.id) {
+        ({ error } = await _supabase.from('announcements').update({
+          title: this.announcementForm.title.trim(),
+          content: this.announcementForm.content.trim(),
+          enabled: this.announcementForm.enabled,
+          updated_at: new Date().toISOString()
+        }).eq('id', this.announcementForm.id))
+      } else {
+        const { data, error: e } = await _supabase.from('announcements').insert({
+          title: this.announcementForm.title.trim(),
+          content: this.announcementForm.content.trim(),
+          enabled: this.announcementForm.enabled
+        }).select().single()
+        error = e
+        if (data) this.announcementForm.id = data.id
+      }
+      this.annLoading = false
+      if (error) return this.showToast('Lưu thất bại', 'error')
+      await this.loadAdminData()
+      this.showToast('Đã lưu thông báo ✓', 'success')
+    },
+
+    loadAnnouncementForm() {
+      if (this.announcement) {
+        this.announcementForm = {
+          id:      this.announcement.id,
+          title:   this.announcement.title || '',
+          content: this.announcement.content || '',
+          enabled: this.announcement.enabled
+        }
+      }
+    },
+
+    async doSaveCohortResult(cohortId) {
+      if (!confirm('Lưu kết quả lứa này vào Thành Tích Nổi Bật?')) return
+      try {
+        const { data: cohort } = await _supabase.from('cohorts').select('*').eq('id', cohortId).single()
+        const { data: members } = await _supabase.from('members').select('*').eq('cohort_id', cohortId)
+        if (!members || members.length === 0) return this.showToast('Lứa này chưa có thành viên', 'error')
+
+        const { data: posts }  = await _supabase.from('posts').select('*').eq('cohort_id', cohortId)
+        const { data: sales }  = await _supabase.from('sales').select('*').eq('cohort_id', cohortId)
+        const memberIds = members.map(m => m.id)
+        const { data: kpis }   = await _supabase.from('kpis').select('*').in('member_id', memberIds)
+
+        const results = members.map(member => {
+          const memberKpis = (kpis || []).filter(k => k.member_id === member.id)
+          const kpi = memberKpis.find(k => k.period_type === 'fixed') ||
+            memberKpis.sort((a, b) => new Date(b.created_at) - new Date(a.created_at))[0]
+          if (!kpi) return null
+
+          const totalPosts   = (posts || []).filter(p => p.member_id === member.id).length
+          const totalRevenue = (sales || []).filter(s => s.member_id === member.id).reduce((s, x) => s + x.revenue, 0)
+          const postPct = kpi.target_posts   > 0 ? Math.round(totalPosts   / kpi.target_posts   * 100) : 0
+          const revPct  = kpi.target_revenue > 0 ? Math.round(totalRevenue / kpi.target_revenue * 100) : 0
+          return { name: member.full_name, team: member.team, post_pct: postPct, revenue_pct: revPct, total_posts: totalPosts, total_revenue: totalRevenue }
+        }).filter(Boolean)
+
+        const topMembers = results.filter(r => r.post_pct >= 70 && r.revenue_pct >= 70)
+          .sort((a, b) => (b.post_pct + b.revenue_pct) - (a.post_pct + a.revenue_pct))
+
+        const { error } = await _supabase.from('cohort_results').insert({
+          cohort_id: cohortId, cohort_name: cohort.name, cohort_team: cohort.team,
+          total_members: members.length, top_members: topMembers
+        })
+        if (error) return this.showToast('Lưu thất bại', 'error')
+        await this.loadAdminData()
+        this.showToast(`Đã lưu kết quả! ${topMembers.length} thành viên xuất sắc ✓`, 'success')
+      } catch(e) {
+        this.showToast('Lỗi: ' + e.message, 'error')
+      }
+    },
+
+    async doDeleteCohortResult(id) {
+      if (!confirm('Xóa kết quả lứa này?')) return
+      const { error } = await _supabase.from('cohort_results').delete().eq('id', id)
+      if (error) return this.showToast('Xóa thất bại', 'error')
+      await this.loadAdminData()
+      this.showToast('Đã xóa kết quả ✓', 'success')
+    },
+
+    // ── KPI HELPERS ─────────────────────────
+    getMemberKpiData(memberId) {
+      const period = this.currentPeriod
+      const matches = this.kpis.filter(k => k.member_id === memberId &&
+        (k.period === period || k.period_type === 'fixed'))
+      if (matches.length === 0) return null
+      // Ưu tiên fixed, nếu nhiều thì lấy mới nhất
+      const fixed = matches.find(k => k.period_type === 'fixed')
+      if (fixed) return fixed
+      return matches.sort((a, b) => new Date(b.created_at) - new Date(a.created_at))[0]
+    },
+    getMemberPostCount(memberId) {
+      const period = this.currentPeriod
+      return this.posts.filter(p => p.member_id === memberId && p.created_at.startsWith(period)).length
+    },
+    getMemberRevenue(memberId) {
+      const period = this.currentPeriod
+      return this.sales.filter(s => s.member_id === memberId && s.created_at.startsWith(period)).reduce((s, x) => s + x.revenue, 0)
+    },
+    getMemberPostPct(memberId) {
+      const kpi = this.getMemberKpiData(memberId)
+      if (!kpi || kpi.target_posts === 0) return 0
+      return Math.min(Math.round(this.getMemberPostCount(memberId) / kpi.target_posts * 100), 100)
+    },
+    getMemberRevPct(memberId) {
+      const kpi = this.getMemberKpiData(memberId)
+      if (!kpi || kpi.target_revenue === 0) return 0
+      return Math.min(Math.round(this.getMemberRevenue(memberId) / kpi.target_revenue * 100), 100)
+    },
+    getMemberOverallPct(memberId) {
+      const kpi = this.getMemberKpiData(memberId)
+      if (!kpi) return 0
+      return Math.round((this.getMemberPostPct(memberId) + this.getMemberRevPct(memberId)) / 2)
+    },
+    getCohortAvgKpi(cohortId) {
+      const cohortMembers = this.members.filter(m => m.cohort_id === cohortId)
+      if (cohortMembers.length === 0) return 0
+      const withKpi = cohortMembers.filter(m => this.getMemberKpiData(m.id))
+      if (withKpi.length === 0) return 0
+      const total = withKpi.reduce((s, m) => s + this.getMemberOverallPct(m.id), 0)
+      return Math.round(total / withKpi.length)
+    },
+    kpiStatusColor(pct) {
+      if (pct >= 90) return 'text-emerald-600'
+      if (pct >= 70) return 'text-indigo-600'
+      if (pct >= 40) return 'text-amber-600'
+      return 'text-red-500'
+    },
+    getKpiStatus,
+    PLATFORM_COLORS,
+
+    // ── ANNOUNCEMENT ────────────────────────
+    async checkAnnouncement() {
+      const { data } = await _supabase.from('announcements').select('*').order('updated_at', { ascending: false }).limit(1).maybeSingle()
+      if (!data) return
+      this.announcement = data
+      const lastSeen = localStorage.getItem('mediateam_announcement_seen')
+      if (data.enabled && (!lastSeen || new Date(data.updated_at) > new Date(lastSeen))) {
+        this.showAnnouncement = true
+      }
+    },
+    closeAnnouncement(silent = false) {
+      if (!silent && this.announcement) {
+        localStorage.setItem('mediateam_announcement_seen', this.announcement.updated_at)
+      }
+      this.showAnnouncement = false
+    },
+
+    // ── CHART ───────────────────────────────
+    renderChart() {
+      const ctx = document.getElementById('rankingChart')
+      if (!ctx) return
+      if (this.chartInstance) { this.chartInstance.destroy(); this.chartInstance = null }
+
+      const top5 = this.ranking.slice(0, 5)
+      if (top5.length === 0) return
+
+      this.chartInstance = new Chart(ctx, {
+        type: 'bar',
+        data: {
+          labels: top5.map(r => r.full_name?.split(' ').pop() || r.full_name),
+          datasets: [{
+            label: 'Doanh thu',
+            data: top5.map(r => r.total_revenue),
+            backgroundColor: '#10B981',
+            borderRadius: 6
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: { legend: { display: false } },
+          scales: {
+            y: { ticks: { callback: v => this.formatVND(v), font: { size: 10 } } },
+            x: { ticks: { font: { size: 11 } } }
+          }
+        }
+      })
+    },
+
+    // ── FORMAT HELPERS ──────────────────────
+    formatVND(n) {
+      if (n === null || n === undefined || !isFinite(n)) return '—'
+      const abs = Math.abs(Math.round(n))
+      const sign = n < 0 ? '-' : ''
+      if (abs >= 1_000_000_000) return sign + (abs / 1_000_000_000).toFixed(1) + ' tỷ'
+      if (abs >= 1_000_000)     return sign + (abs / 1_000_000).toFixed(1) + 'tr'
+      if (abs >= 1_000)         return sign + (abs / 1_000).toFixed(0) + 'k'
+      return sign + new Intl.NumberFormat('vi-VN').format(abs) + '₫'
+    },
+    formatTime(ts) {
+      if (!ts) return ''
+      const d = new Date(ts)
+      const diff = Date.now() - d.getTime()
+      const mins  = Math.floor(diff / 60000)
+      const hours = Math.floor(diff / 3600000)
+      const days  = Math.floor(diff / 86400000)
+      if (mins  < 1)  return 'Vừa xong'
+      if (mins  < 60) return `${mins} phút trước`
+      if (hours < 24) return `${hours} giờ trước`
+      if (days  < 7)  return `${days} ngày trước`
+      return d.toLocaleDateString('vi-VN')
+    },
+
+    // ── TOAST ───────────────────────────────
+    showToast(message, type = 'success') {
+      this.toast = { show: true, message, type }
+      setTimeout(() => { this.toast.show = false }, 3000)
+    }
+  }
+}
+</script>
+<script>
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('/sw.js')
+      .then(reg => console.log('SW registered:', reg.scope))
+      .catch(err => console.log('SW error:', err))
+  })
+}
+</script>
+</body>
+</html>
